@@ -32,6 +32,7 @@ Name: "autostart"; Description: "Запускать IT Desk при входе в
 [Files]
 Source: "src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "public\*"; DestDir: "{app}\public"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "public-tv\*"; DestDir: "{app}\public-tv"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "certs\*"; DestDir: "{app}\certs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "package.json"; DestDir: "{app}"; Flags: ignoreversion

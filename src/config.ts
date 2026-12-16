@@ -46,6 +46,7 @@ export const config = {
     adminIds: new Set<number>(idList('TELEGRAM_ADMIN_IDS')),
   },
   port: int('PORT', 3000),
+  tvPort: int('TV_PORT', 3001),
   host: str('HOST', '0.0.0.0'),
   dashboard: {
     title: str('DASHBOARD_TITLE', 'ИТ-заявки') || 'ИТ-заявки',

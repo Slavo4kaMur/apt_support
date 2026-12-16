@@ -10,6 +10,7 @@ import { STATUS_META } from './types.js';
 import type { AttachmentRow, CommentRow, TicketListItem, TicketStatus } from './types.js';
 
 const publicDir = path.resolve(config.root, 'public');
+const tvPublicDir = path.resolve(config.root, 'public-tv');
 const SESSION_COOKIE = 'itdesk_session';
 
 type SessionPayload = { uid: number; name: string; exp: number };
@@ -174,10 +175,8 @@ function cleanText(value: unknown, maxLen: number): string {
   return String(value ?? '').trim().slice(0, maxLen);
 }
 
-export function createApp(): express.Express {
-  const app = express();
+function registerCommon(app: express.Express): void {
   app.disable('x-powered-by');
-
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -188,15 +187,73 @@ export function createApp(): express.Express {
     );
     next();
   });
-
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true });
   });
+}
 
-  app.use(basicAuth);
-  app.use('/api', express.json({ limit: '256kb' }));
+function registerReadApi(app: express.Express): void {
+  app.get('/api/summary', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(summaryDto());
+  });
 
-  // --- web admin auth ---
+  app.get('/api/tickets', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const statusRaw = String(req.query.status ?? 'active');
+    const status =
+      statusRaw === 'new' ||
+      statusRaw === 'in_progress' ||
+      statusRaw === 'closed' ||
+      statusRaw === 'all' ||
+      statusRaw === 'active'
+        ? statusRaw
+        : 'active';
+    const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+    const limit = Math.max(1, Math.min(500, Number.parseInt(String(req.query.limit ?? '200'), 10) || 200));
+    const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? '0'), 10) || 0);
+
+    const tickets = store.listTickets({ status, query, limit, offset });
+    const total = store.countTickets({ status, query });
+    res.json({ tickets: tickets.map(ticketDto), total, serverTime: Date.now() });
+  });
+
+  app.get('/api/tickets/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).json({ error: 'Неверный ID заявки' }); return; }
+    const detail = store.getTicketDetail(id);
+    if (!detail) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    res.json({
+      ticket: ticketDto({ ...detail, photo_count: 0, cover_photo_id: null, last_comment: null }),
+      photos: detail.photos.map(photoDto),
+      comments: detail.comments
+        .filter((comment) => comment.kind !== 'status')
+        .map((comment) => commentDto(comment, detail.comment_photos[comment.id] ?? [])),
+      events: detail.events.map((event) => ({
+        id: event.id,
+        type: event.type,
+        actorName: event.actor_name,
+        details: event.details,
+        createdAt: event.created_at,
+      })),
+    });
+  });
+
+  app.get('/media/:id', (req, res) => {
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).end(); return; }
+    const attachment = store.getAttachment(id);
+    if (!attachment) { res.status(404).end(); return; }
+    const filePath = absoluteMediaPath(attachment);
+    if (!fs.existsSync(filePath)) { res.status(404).end(); return; }
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.type(attachment.mime);
+    res.sendFile(filePath);
+  });
+}
+
+function registerAdminApi(app: express.Express): void {
   app.get('/api/admin/me', (req, res) => {
     const session = readSession(req);
     res.setHeader('Cache-Control', 'no-store');
@@ -234,7 +291,6 @@ export function createApp(): express.Express {
     res.json({ ok: true });
   });
 
-  // --- admin ticket actions ---
   app.patch('/api/admin/tickets/:id', requireWebAdmin, (req, res) => {
     const id = parseTicketId(req.params.id);
     if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
@@ -291,111 +347,65 @@ export function createApp(): express.Express {
     if (!ok) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     res.json({ ok: true });
   });
+}
 
-  app.get('/api/summary', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(summaryDto());
-  });
-
-  app.get('/api/tickets', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const statusRaw = String(req.query.status ?? 'active');
-    const status =
-      statusRaw === 'new' ||
-      statusRaw === 'in_progress' ||
-      statusRaw === 'closed' ||
-      statusRaw === 'all' ||
-      statusRaw === 'active'
-        ? statusRaw
-        : 'active';
-    const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
-    const limit = Math.max(1, Math.min(500, Number.parseInt(String(req.query.limit ?? '200'), 10) || 200));
-    const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? '0'), 10) || 0);
-
-    const tickets = store.listTickets({ status, query, limit, offset });
-    const total = store.countTickets({ status, query });
-    res.json({
-      tickets: tickets.map(ticketDto),
-      total,
-      serverTime: Date.now(),
-    });
-  });
-
-  app.get('/api/tickets/:id', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const id = parseTicketId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Неверный ID заявки' });
-      return;
-    }
-    const detail = store.getTicketDetail(id);
-    if (!detail) {
-      res.status(404).json({ error: 'Заявка не найдена' });
-      return;
-    }
-    res.json({
-      ticket: ticketDto({ ...detail, photo_count: 0, cover_photo_id: null, last_comment: null }),
-      photos: detail.photos.map(photoDto),
-      comments: detail.comments
-        .filter((comment) => comment.kind !== 'status')
-        .map((comment) => commentDto(comment, detail.comment_photos[comment.id] ?? [])),
-      events: detail.events.map((event) => ({
-        id: event.id,
-        type: event.type,
-        actorName: event.actor_name,
-        details: event.details,
-        createdAt: event.created_at,
-      })),
-    });
-  });
-
-  app.get('/media/:id', (req, res) => {
-    const id = parseTicketId(req.params.id);
-    if (!id) {
-      res.status(400).end();
-      return;
-    }
-    const attachment = store.getAttachment(id);
-    if (!attachment) {
-      res.status(404).end();
-      return;
-    }
-    const filePath = absoluteMediaPath(attachment);
-    if (!fs.existsSync(filePath)) {
-      res.status(404).end();
-      return;
-    }
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.type(attachment.mime);
-    res.sendFile(filePath);
-  });
-
-  app.use(
-    express.static(publicDir, {
-      index: 'index.html',
-      maxAge: 0,
-      etag: true,
-    }),
-  );
-
-  app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'Не найдено' });
-  });
-
-  app.use((_req, res) => {
-    res.status(404).send('Страница не найдена');
-  });
-
+export function createApp(): express.Express {
+  const app = express();
+  registerCommon(app);
+  app.use(basicAuth);
+  app.use('/api', express.json({ limit: '256kb' }));
+  registerAdminApi(app);
+  registerReadApi(app);
+  app.use(express.static(publicDir, { index: 'index.html', maxAge: 0, etag: true }));
+  app.use('/api', (_req, res) => { res.status(404).json({ error: 'Не найдено' }); });
+  app.use((_req, res) => { res.status(404).send('Страница не найдена'); });
   return app;
 }
 
-export function startWebServer(): Promise<import('node:http').Server> {
+export function createTvApp(): express.Express {
+  const app = express();
+  registerCommon(app);
+  app.use((req, res, next) => {
+    if (!config.dashboard.password) { next(); return; }
+    const header = req.headers.authorization ?? '';
+    if (header.startsWith('Basic ')) {
+      const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
+      const separator = decoded.indexOf(':');
+      const password = separator >= 0 ? decoded.slice(separator + 1) : '';
+      if (passwordMatches(password, config.dashboard.password)) { next(); return; }
+    }
+    res.setHeader('WWW-Authenticate', 'Basic realm="IT Dashboard", charset="UTF-8"');
+    res.status(401).send('Требуется авторизация.');
+  });
+  registerReadApi(app);
+  app.use(express.static(tvPublicDir, { index: 'index.html', maxAge: 0, etag: true }));
+  app.use('/api', (_req, res) => { res.status(404).json({ error: 'Не найдено' }); });
+  app.use((_req, res) => { res.status(404).send('Страница не найдена'); });
+  return app;
+}
+
+export type WebServers = { main: import('node:http').Server; tv: import('node:http').Server | null };
+
+export function startWebServer(): Promise<WebServers> {
   const app = createApp();
+  const tvApp = createTvApp();
   return new Promise((resolve, reject) => {
-    const server = app.listen(config.port, config.host, () => {
+    const main = app.listen(config.port, config.host, () => {
       console.log(`[web] Табло доступно на http://localhost:${config.port} (${config.host})`);
-      resolve(server);
+
+      let tv: import('node:http').Server | null = null;
+      if (config.tvPort && config.tvPort !== config.port) {
+        const tvServer = tvApp.listen(config.tvPort, config.host, () => {
+          console.log(`[web] TV-табло (только заявки) доступно на http://localhost:${config.tvPort} (${config.host})`);
+        });
+        tvServer.on('error', (err) => {
+          console.error(`[web] Не удалось запустить TV-табло на порту ${config.tvPort}:`, err);
+        });
+        tv = tvServer;
+      }
+
+      resolve({ main, tv });
     });
-    server.on('error', reject);
+    main.on('error', reject);
   });
 }

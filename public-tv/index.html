@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#07101d" />
+    <meta name="color-scheme" content="dark" />
+    <title>IT-заявки · TV</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="ambient" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><span>IT</span></div>
+        <div class="brand-text">
+          <h1 id="pageTitle">IT-поддержка</h1>
+          <p id="pageSubtitle">Заявки</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="clock-block">
+          <div id="clock" class="clock">--:--:--</div>
+          <div id="today" class="today">—</div>
+        </div>
+        <div id="connection" class="connection is-loading" role="status" aria-live="polite">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connectionText">Подключение…</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stats" aria-label="Статистика">
+        <article class="stat stat-new">
+          <div class="stat-top"><span class="stat-label">Новые</span></div>
+          <div id="statNew" class="stat-value">0</div>
+        </article>
+        <article class="stat stat-progress">
+          <div class="stat-top"><span class="stat-label">В работе</span></div>
+          <div id="statProgress" class="stat-value">0</div>
+        </article>
+        <article class="stat stat-active">
+          <div class="stat-top"><span class="stat-label">Активные</span></div>
+          <div id="statActive" class="stat-value">0</div>
+        </article>
+        <article class="stat stat-closed">
+          <div class="stat-top"><span class="stat-label">Закрыто сегодня</span></div>
+          <div id="statClosed" class="stat-value">0</div>
+        </article>
+      </section>
+
+      <div class="board-head">
+        <p id="boardHint">Активные заявки</p>
+        <div class="board-head-right">
+          <button id="soundToggle" class="text-btn toggle-btn" type="button" aria-pressed="true" title="Звук при новой заявке">Звук вкл</button>
+          <span id="lastUpdate" class="last-update">—</span>
+        </div>
+      </div>
+
+      <section id="board" class="board" aria-live="polite" aria-label="Заявки"></section>
+
+      <section id="empty" class="empty" hidden>
+        <h2 id="emptyTitle">Активных заявок нет</h2>
+        <p id="emptyText">Новые заявки появятся здесь автоматически.</p>
+      </section>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="remaining">
+        <span id="remainingCount">0</span>
+        <span id="remainingLabel">заявок</span>
+      </div>
+      <div id="dots" class="dots" aria-label="Страницы"></div>
+      <div class="page-meta">
+        <span id="pageLabel">Страница 1 из 1</span>
+        <span id="rotateLabel" class="rotate-label">—</span>
+      </div>
+      <div class="progress" aria-hidden="true">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+    </footer>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

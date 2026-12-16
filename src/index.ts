@@ -37,12 +37,13 @@ async function main(): Promise<void> {
     new TelegramClient(config.telegram.token, config.telegram.apiUrl),
   );
   const bot = new ItDeskBot([maxTransport, telegramTransport]);
-  const server = await startWebServer();
+  const servers = await startWebServer();
 
   const shutdown = (signal: string) => {
     console.log(`\n[app] Получен ${signal}, останавливаемся…`);
     bot.stop();
-    server.close();
+    servers.main.close();
+    servers.tv?.close();
     closeDb();
     process.exit(0);
   };
