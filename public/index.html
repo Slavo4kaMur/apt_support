@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#07101d" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Табло заявок ИТ-отдела: статусы, исполнители, время ожидания и автопрокрутка очереди."
+    />
+    <title>ИТ-заявки · Service Desk</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="ambient" aria-hidden="true"></div>
+
+    <div id="garland" class="garland" aria-hidden="true">
+      <svg class="garland-wire" viewBox="0 0 1000 40" preserveAspectRatio="none">
+        <path d="M0 4 C250 44 750 44 1000 4" />
+      </svg>
+      <div id="garlandLights" class="garland-lights"></div>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span>IT</span>
+        </div>
+        <div class="brand-text">
+          <h1 id="pageTitle">ИТ-заявки</h1>
+          <p id="pageSubtitle">Service Desk</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="clock-block">
+          <div id="clock" class="clock">--:--:--</div>
+          <div id="today" class="today">—</div>
+        </div>
+        <div id="connection" class="connection is-loading" role="status" aria-live="polite">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connectionText">Подключение…</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stats" aria-label="Сводка по заявкам">
+        <article class="stat stat-new">
+          <div class="stat-top">
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 8v8M8 12h8" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="stat-label">Новые</span>
+          </div>
+          <div id="statNew" class="stat-value">0</div>
+          <div class="stat-note">ждут принятия</div>
+        </article>
+
+        <article class="stat stat-progress">
+          <div class="stat-top">
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.3-2.3 2.3-2.3Z" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <span class="stat-label">В работе</span>
+          </div>
+          <div id="statProgress" class="stat-value">0</div>
+          <div class="stat-note">уже у специалистов</div>
+        </article>
+
+        <article class="stat stat-active">
+          <div class="stat-top">
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="stat-label">Активные</span>
+          </div>
+          <div id="statActive" class="stat-value">0</div>
+          <div class="stat-note">всего в очереди</div>
+        </article>
+
+        <article class="stat stat-closed">
+          <div class="stat-top">
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <path d="m8 12.5 2.6 2.6L16.5 9" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <span class="stat-label">Закрыто</span>
+          </div>
+          <div id="statClosed" class="stat-value">0</div>
+          <div class="stat-note">за сегодня</div>
+        </article>
+
+        <article class="stat stat-time">
+          <div class="stat-top">
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3.5 2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <span class="stat-label">Среднее решение</span>
+          </div>
+          <div id="statAvg" class="stat-value stat-value-small">—</div>
+          <div class="stat-note">за последние 7 дней</div>
+        </article>
+      </section>
+
+      <section class="controls" aria-label="Фильтры заявок">
+        <div class="tabs" role="tablist" aria-label="Статус заявок">
+          <button class="tab is-active" data-filter="active" role="tab" aria-selected="true">Активные</button>
+          <button class="tab" data-filter="new" role="tab" aria-selected="false">Новые</button>
+          <button class="tab" data-filter="in_progress" role="tab" aria-selected="false">В работе</button>
+          <button class="tab" data-filter="closed" role="tab" aria-selected="false">Закрытые</button>
+          <button class="tab" data-filter="all" role="tab" aria-selected="false">Все</button>
+        </div>
+
+        <div class="controls-right">
+          <button id="festiveToggle" class="text-btn toggle-btn" type="button" aria-pressed="false" title="Включить новогоднее оформление">Гирлянда</button>
+          <button id="soundToggle" class="text-btn toggle-btn" type="button" aria-pressed="true" title="Звук при новой заявке">Звук вкл</button>
+          <label class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4 4" stroke-linecap="round" />
+            </svg>
+            <input id="search" type="search" placeholder="Кабинет, проблема или №" autocomplete="off" spellcheck="false" />
+          </label>
+          <button id="refreshBtn" class="icon-btn" type="button" title="Обновить сейчас" aria-label="Обновить сейчас">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2.3 6.7" stroke-linecap="round" />
+              <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <div class="board-head">
+        <p id="boardHint">Активные заявки · сначала необработанные</p>
+        <span id="lastUpdate" class="last-update">—</span>
+      </div>
+
+      <div class="board-frame">
+        <section id="board" class="board" aria-live="polite" aria-label="Список заявок"></section>
+        <div id="boardGarland" class="board-garland" aria-hidden="true" hidden></div>
+      </div>
+
+      <section id="empty" class="empty" hidden>
+        <div class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="12" cy="12" r="9" />
+            <path d="m8 12.5 2.6 2.6L16.5 9" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <h2 id="emptyTitle">Активных заявок нет</h2>
+        <p id="emptyText">Всё работает штатно. Новые заявки появятся здесь автоматически.</p>
+      </section>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="remaining">
+        <span id="remainingCount">0</span>
+        <span id="remainingLabel">ещё заявок</span>
+      </div>
+
+      <div id="dots" class="dots" aria-label="Страницы"></div>
+
+      <div class="page-meta">
+        <span id="pageLabel">Страница 1 из 1</span>
+        <button id="rotateToggle" class="text-btn" type="button" aria-pressed="false">Пауза</button>
+        <span id="rotateLabel" class="rotate-label">—</span>
+      </div>
+
+      <div class="progress" aria-hidden="true">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+    </footer>
+
+    <div id="modal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="true"></div>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <header class="modal-head">
+          <div>
+            <h2 id="modalTitle">Заявка</h2>
+            <p id="modalSubtitle" class="modal-subtitle"></p>
+          </div>
+          <button id="modalClose" class="icon-btn modal-close" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <div id="modalBody" class="modal-body"></div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,78 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Platform } from './types.js';
+
+function str(name: string, fallback = ''): string {
+  const value = process.env[name];
+  return value === undefined ? fallback : value.trim();
+}
+
+function int(name: string, fallback: number): number {
+  const raw = str(name);
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function idList(name: string): number[] {
+  return str(name)
+    .split(/[\s,;]+/)
+    .map((part) => Number.parseInt(part, 10))
+    .filter((id) => Number.isSafeInteger(id) && id > 0);
+}
+
+function idListWithFallback(name: string, fallbackName: string): number[] {
+  const primary = idList(name);
+  return primary.length > 0 ? primary : idList(fallbackName);
+}
+
+const root = process.cwd();
+const dataDir = path.resolve(root, str('DATA_DIR', './data'));
+const pageSize = Math.max(1, Math.min(24, int('DASHBOARD_PAGE_SIZE', 6)));
+const rotateSeconds = Math.max(3, Math.min(300, int('DASHBOARD_ROTATE_SECONDS', 12)));
+
+export const config = {
+  root,
+  max: {
+    token: str('MAX_BOT_TOKEN'),
+    apiUrl: str('MAX_API_URL', 'https://platform-api2.max.ru').replace(/\/+$/, ''),
+    // MAX_ADMIN_IDS — актуальное имя. ADMIN_IDS оставлено для совместимости.
+    adminIds: new Set<number>(idListWithFallback('MAX_ADMIN_IDS', 'ADMIN_IDS')),
+  },
+  telegram: {
+    token: str('TELEGRAM_BOT_TOKEN'),
+    apiUrl: str('TELEGRAM_API_URL', 'https://api.telegram.org').replace(/\/+$/, ''),
+    adminIds: new Set<number>(idList('TELEGRAM_ADMIN_IDS')),
+  },
+  port: int('PORT', 3000),
+  host: str('HOST', '0.0.0.0'),
+  dashboard: {
+    title: str('DASHBOARD_TITLE', 'ИТ-заявки') || 'ИТ-заявки',
+    subtitle: str('DASHBOARD_SUBTITLE', 'Service Desk') || 'Service Desk',
+    password: str('DASHBOARD_PASSWORD'),
+    pageSize,
+    rotateMs: rotateSeconds * 1000,
+  },
+  timezone: str('TIMEZONE', 'Europe/Moscow') || 'Europe/Moscow',
+  dataDir,
+  uploadDir: path.join(dataDir, 'uploads'),
+  dbPath: path.join(dataDir, 'it-desk.db'),
+} as const;
+
+export function ensureDataDirs(): void {
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  fs.mkdirSync(config.uploadDir, { recursive: true });
+}
+
+export function adminIdsFor(platform: Platform): readonly number[] {
+  return platform === 'max' ? [...config.max.adminIds] : [...config.telegram.adminIds];
+}
+
+export function isAdmin(platform: Platform, externalId: number): boolean {
+  return platform === 'max' ? config.max.adminIds.has(externalId) : config.telegram.adminIds.has(externalId);
+}
+
+export function adminTotal(): number {
+  return config.max.adminIds.size + config.telegram.adminIds.size;
+}

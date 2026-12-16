@@ -1,0 +1,1293 @@
+/* Табло ИТ-заявок: клиентская логика без внешних библиотек. */
+(() => {
+  'use strict';
+
+  const STATUS = {
+    new: { label: 'Новая', className: 'new', hint: 'Новые заявки · сначала давно ожидающие' },
+    in_progress: { label: 'В работе', className: 'in_progress', hint: 'Заявки в работе · по времени создания' },
+    closed: { label: 'Закрыта', className: 'closed', hint: 'Закрытые заявки · последние сверху' },
+  };
+
+  const FILTERS = {
+    active: {
+      hint: 'Активные заявки · сначала необработанные',
+      emptyTitle: 'Активных заявок нет',
+      emptyText: 'Всё работает штатно. Новые заявки появятся здесь автоматически.',
+    },
+    new: {
+      hint: 'Новые заявки · сначала давно ожидающие',
+      emptyTitle: 'Новых заявок нет',
+      emptyText: 'Все обращения уже приняты в работу.',
+    },
+    in_progress: {
+      hint: 'Заявки в работе · по времени создания',
+      emptyTitle: 'В работе ничего нет',
+      emptyText: 'Сейчас специалисты не ведут ни одной заявки.',
+    },
+    closed: {
+      hint: 'Закрытые заявки · последние сверху',
+      emptyTitle: 'Закрытых заявок нет',
+      emptyText: 'Здесь появятся заявки после завершения работ.',
+    },
+    all: {
+      hint: 'Все заявки · активные сверху',
+      emptyTitle: 'Заявок пока нет',
+      emptyText: 'Как только поступит первое обращение, оно появится на табло.',
+    },
+  };
+
+  const EVENT_LABELS = {
+    created: 'Заявка создана',
+    taken: 'Взял(а) в работу',
+    closed: 'Заявка закрыта',
+    reopened: 'Возвращена в работу',
+  };
+
+  const ICONS = {
+    clock:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  const els = {
+    pageTitle: $('pageTitle'),
+    pageSubtitle: $('pageSubtitle'),
+    clock: $('clock'),
+    today: $('today'),
+    connection: $('connection'),
+    connectionText: $('connectionText'),
+    statNew: $('statNew'),
+    statProgress: $('statProgress'),
+    statActive: $('statActive'),
+    statClosed: $('statClosed'),
+    statAvg: $('statAvg'),
+    tabs: document.querySelector('.tabs'),
+    search: $('search'),
+    refreshBtn: $('refreshBtn'),
+    festiveToggle: $('festiveToggle'),
+    soundToggle: $('soundToggle'),
+    garlandLights: $('garlandLights'),
+    boardGarland: $('boardGarland'),
+    boardHint: $('boardHint'),
+    lastUpdate: $('lastUpdate'),
+    board: $('board'),
+    empty: $('empty'),
+    emptyTitle: $('emptyTitle'),
+    emptyText: $('emptyText'),
+    remainingCount: $('remainingCount'),
+    remainingLabel: $('remainingLabel'),
+    dots: $('dots'),
+    pageLabel: $('pageLabel'),
+    rotateToggle: $('rotateToggle'),
+    rotateLabel: $('rotateLabel'),
+    progressBar: $('progressBar'),
+    modal: $('modal'),
+    modalTitle: $('modalTitle'),
+    modalSubtitle: $('modalSubtitle'),
+    modalBody: $('modalBody'),
+    modalClose: $('modalClose'),
+    toast: $('toast'),
+  };
+
+  const state = {
+    filter: 'active',
+    query: '',
+    tickets: [],
+    total: 0,
+    page: 0,
+    signature: '',
+    renderedContext: '',
+    meta: { pageSize: 6, rotateMs: 12000, timezone: 'Europe/Moscow', title: 'ИТ-заявки', subtitle: 'Service Desk' },
+    paused: false,
+    searchFocused: false,
+    modalOpen: false,
+    modalId: null,
+    online: null,
+    festive: false,
+    soundEnabled: true,
+    knownTicketIds: null,
+    audioContext: null,
+    audioUnlocked: false,
+    serverOffset: 0,
+    rotateStartedAt: 0,
+    refreshTimer: null,
+    toastTimer: null,
+    toastHideTimer: null,
+    detailAbort: null,
+  };
+
+  const numberFormat = new Intl.NumberFormat('ru-RU');
+  const formatterCache = new Map();
+
+  /* ── Форматирование ──────────────────────────────────────── */
+
+  function safeTimezone() {
+    return state.meta.timezone || 'Europe/Moscow';
+  }
+
+  function formatter(kind) {
+    const timezone = safeTimezone();
+    const key = `${kind}|${timezone}`;
+    const cached = formatterCache.get(key);
+    if (cached) return cached;
+
+    let instance;
+    try {
+      if (kind === 'clock') {
+        instance = new Intl.DateTimeFormat('ru-RU', {
+          timeZone: timezone,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23',
+        });
+      } else if (kind === 'date') {
+        instance = new Intl.DateTimeFormat('ru-RU', {
+          timeZone: timezone,
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+        });
+      } else if (kind === 'short') {
+        instance = new Intl.DateTimeFormat('ru-RU', {
+          timeZone: timezone,
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        });
+      } else {
+        instance = new Intl.DateTimeFormat('ru-RU', {
+          timeZone: timezone,
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        });
+      }
+    } catch {
+      instance = new Intl.DateTimeFormat('ru-RU', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      });
+    }
+
+    formatterCache.set(key, instance);
+    return instance;
+  }
+
+  function formatTime(ms) {
+    return formatter('clock').format(new Date(ms));
+  }
+
+  function formatDate(ms) {
+    return formatter('date').format(new Date(ms));
+  }
+
+  function formatShort(ms) {
+    return formatter('short').format(new Date(ms));
+  }
+
+  function formatFull(ms) {
+    return formatter('full').format(new Date(ms));
+  }
+
+  function formatDuration(ms) {
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    if (totalSeconds < 60) return `${totalSeconds} сек`;
+    const totalMinutes = Math.floor(totalSeconds / 60);
+    if (totalMinutes < 60) return `${totalMinutes} мин`;
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours < 24) return minutes > 0 ? `${hours} ч ${minutes} мин` : `${hours} ч`;
+    const days = Math.floor(hours / 24);
+    const rest = hours % 24;
+    return rest > 0 ? `${days} д ${rest} ч` : `${days} д`;
+  }
+
+  function plural(n, one, few, many) {
+    const abs = Math.abs(n) % 100;
+    const last = abs % 10;
+    if (abs > 10 && abs < 20) return many;
+    if (last > 1 && last < 5) return few;
+    if (last === 1) return one;
+    return many;
+  }
+
+  function initials(name) {
+    return String(name || '')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.charAt(0))
+      .join('')
+      .toUpperCase();
+  }
+
+  function bullets(text) {
+    return String(text || '').trim();
+  }
+
+  function create(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function nowServer() {
+    return Date.now() + state.serverOffset;
+  }
+
+  /* ── Новогоднее оформление и звук ────────────────────────── */
+
+  const SETTINGS = {
+    festive: 'itdesk.festive',
+    sound: 'itdesk.sound',
+  };
+
+  function readSetting(name, fallback) {
+    try {
+      const value = window.localStorage.getItem(name);
+      if (value === null) return fallback;
+      return value === '1';
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeSetting(name, enabled) {
+    try {
+      window.localStorage.setItem(name, enabled ? '1' : '0');
+    } catch {
+      // Хранилище может быть недоступно — состояние просто не сохранится.
+    }
+  }
+
+  function buildGarland() {
+    const holder = els.garlandLights;
+    if (!holder || holder.childElementCount > 0) return;
+
+    const colors = ['#ff4d5e', '#ffd166', '#3ddc97', '#4d9fff', '#ff8fab'];
+    const count = 25;
+    const fragment = document.createDocumentFragment();
+
+    for (let index = 0; index < count; index += 1) {
+      const t = index / (count - 1);
+      const inv = 1 - t;
+      const y =
+        4 * Math.pow(inv, 3) +
+        132 * Math.pow(inv, 2) * t +
+        132 * inv * Math.pow(t, 2) +
+        4 * Math.pow(t, 3);
+      const bulb = create('span', 'garland-light');
+      bulb.style.setProperty('--x', `${(t * 100).toFixed(2)}%`);
+      bulb.style.setProperty('--y', `${((y / 40) * 100).toFixed(2)}%`);
+      bulb.style.setProperty('--c', colors[index % colors.length]);
+      bulb.style.setProperty('--d', `${((index % 5) * 0.18).toFixed(2)}s`);
+      fragment.append(bulb);
+    }
+
+    holder.append(fragment);
+  }
+
+  function buildBoardGarland() {
+    const holder = els.boardGarland;
+    if (!holder || holder.childElementCount > 0) return;
+
+    const colors = ['#ff4d5e', '#ffd166', '#3ddc97', '#4d9fff', '#ff8fab'];
+    const fragment = document.createDocumentFragment();
+    let index = 0;
+
+    const addLight = (x, y) => {
+      const bulb = create('span', 'garland-light');
+      bulb.style.setProperty('--x', `${x.toFixed(2)}%`);
+      bulb.style.setProperty('--y', `${y.toFixed(2)}%`);
+      bulb.style.setProperty('--c', colors[index % colors.length]);
+      bulb.style.setProperty('--d', `${((index % 5) * 0.18).toFixed(2)}s`);
+      fragment.append(bulb);
+      index += 1;
+    };
+
+    const topCount = 17;
+    for (let i = 0; i < topCount; i += 1) {
+      const t = i / (topCount - 1);
+      addLight(t * 100, 0);
+      addLight(t * 100, 100);
+    }
+
+    const sideCount = 7;
+    for (let i = 1; i < sideCount - 1; i += 1) {
+      const t = i / (sideCount - 1);
+      addLight(0, t * 100);
+      addLight(100, t * 100);
+    }
+
+    holder.append(fragment);
+  }
+
+  function syncBoardGarland() {
+    if (!els.boardGarland) return;
+    const hasCards = Boolean(els.board && !els.board.hidden && els.board.childElementCount > 0);
+    els.boardGarland.hidden = !state.festive || !hasCards;
+  }
+
+  function setFestive(enabled, persist = true) {
+    state.festive = enabled;
+    document.body.classList.toggle('festive', enabled);
+    if (els.festiveToggle) {
+      els.festiveToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      els.festiveToggle.title = enabled
+        ? 'Выключить новогоднее оформление'
+        : 'Включить новогоднее оформление';
+    }
+    if (enabled) {
+      buildGarland();
+      buildBoardGarland();
+    }
+    syncBoardGarland();
+    if (persist) writeSetting(SETTINGS.festive, enabled);
+  }
+
+  function setSound(enabled, persist = true) {
+    state.soundEnabled = enabled;
+    if (els.soundToggle) {
+      els.soundToggle.textContent = enabled ? 'Звук вкл' : 'Звук выкл';
+      els.soundToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      els.soundToggle.title = enabled
+        ? 'Звук при новой заявке включён'
+        : 'Звук при новой заявке выключен';
+    }
+    if (persist) writeSetting(SETTINGS.sound, enabled);
+  }
+
+  function unlockAudio() {
+    if (state.audioUnlocked) return;
+    const AudioClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioClass) {
+      state.audioUnlocked = true;
+      return;
+    }
+    try {
+      if (!state.audioContext) state.audioContext = new AudioClass();
+      if (state.audioContext.state === 'suspended') {
+        const resumed = state.audioContext.resume();
+        if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
+      }
+      state.audioUnlocked = true;
+    } catch {
+      state.audioUnlocked = true;
+    }
+  }
+
+  function playNewTicketSound() {
+    if (!state.soundEnabled || document.hidden) return;
+    unlockAudio();
+    const context = state.audioContext;
+    if (!context) return;
+    if (context.state === 'suspended') {
+      const resumed = context.resume();
+      if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
+    }
+
+    const now = context.currentTime;
+    const notes = [
+      { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
+      { freq: 1174.66, at: 0.14, duration: 0.34, volume: 0.11 },
+    ];
+
+    notes.forEach((note) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const start = now + note.at;
+      const end = start + note.duration;
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(note.freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(note.volume, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(end);
+    });
+  }
+
+  /* ── Состояние соединения и часы ─────────────────────────── */
+
+  function setOnline(ok) {
+    const previous = state.online;
+    state.online = ok;
+    els.connection.classList.remove('is-loading', 'is-online', 'is-offline');
+    els.connection.classList.add(ok ? 'is-online' : 'is-offline');
+    els.connectionText.textContent = ok ? 'Онлайн' : 'Нет связи';
+
+    if (previous === true && !ok) {
+      showToast('Нет связи с сервером. Пробую снова…', true);
+    } else if (previous === false && ok && state.tickets.length >= 0) {
+      showToast('Связь с сервером восстановлена');
+    }
+  }
+
+  function tickClock() {
+    const now = Date.now();
+    els.clock.textContent = formatTime(now);
+    const today = formatDate(now);
+    els.today.textContent = today.charAt(0).toUpperCase() + today.slice(1);
+  }
+
+  /* ── Загрузка данных ─────────────────────────────────────── */
+
+  let summaryLoading = false;
+  let ticketsRequest = 0;
+
+  async function loadSummary() {
+    if (summaryLoading) return false;
+    summaryLoading = true;
+    try {
+      const response = await fetch('/api/summary', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      applySummary(data);
+      setOnline(true);
+      return true;
+    } catch (error) {
+      console.warn('[dashboard] summary', error);
+      setOnline(false);
+      return false;
+    } finally {
+      summaryLoading = false;
+    }
+  }
+
+  function applySummary(data) {
+    const previousPageSize = state.meta.pageSize;
+    state.meta = {
+      ...state.meta,
+      title: data.meta?.title || state.meta.title,
+      subtitle: data.meta?.subtitle || state.meta.subtitle,
+      pageSize: Math.max(1, Number(data.meta?.pageSize) || state.meta.pageSize),
+      rotateMs: Math.max(3000, Number(data.meta?.rotateMs) || state.meta.rotateMs),
+      timezone: data.meta?.timezone || state.meta.timezone,
+    };
+
+    els.pageTitle.textContent = state.meta.title;
+    els.pageSubtitle.textContent = state.meta.subtitle;
+    document.title = `${state.meta.title} · табло`;
+    els.statNew.textContent = numberFormat.format(Number(data.newCount) || 0);
+    els.statProgress.textContent = numberFormat.format(Number(data.inProgressCount) || 0);
+    els.statActive.textContent = numberFormat.format(Number(data.activeCount) || 0);
+    els.statClosed.textContent = numberFormat.format(Number(data.closedToday) || 0);
+    els.statAvg.textContent =
+      data.avgResolutionMs == null ? '—' : formatDuration(Number(data.avgResolutionMs) || 0);
+
+    formatterCache.clear();
+    tickClock();
+
+    if (state.tickets.length > 0 && state.meta.pageSize !== previousPageSize) {
+      const pages = pageCount();
+      if (state.page > pages - 1) state.page = pages - 1;
+      renderBoard();
+      resetRotation();
+    }
+  }
+
+  async function loadTickets(options = {}) {
+    const requestId = ++ticketsRequest;
+    const contextKey = `${state.filter}|${state.query}`;
+
+    try {
+      const params = new URLSearchParams({
+        status: state.filter,
+        q: state.query,
+        limit: '500',
+      });
+      const response = await fetch(`/api/tickets?${params.toString()}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (requestId !== ticketsRequest) return false;
+
+      state.total = Number(data.total) || 0;
+      state.serverOffset = Number(data.serverTime) - Date.now();
+
+      const incomingTickets = Array.isArray(data.tickets) ? data.tickets : [];
+      const incomingIds = new Set(incomingTickets.map((ticket) => String(ticket.id)));
+      const firstLoad = state.knownTicketIds === null;
+      const freshIds = firstLoad
+        ? []
+        : Array.from(incomingIds).filter((id) => !state.knownTicketIds.has(id));
+      if (firstLoad) {
+        state.knownTicketIds = new Set(incomingIds);
+      } else {
+        incomingIds.forEach((id) => state.knownTicketIds.add(id));
+      }
+
+      const signature = JSON.stringify(incomingTickets);
+      const contextChanged = contextKey !== state.renderedContext;
+      const pageBefore = state.page;
+      const dataChanged = signature !== state.signature || contextChanged;
+
+      state.tickets = incomingTickets;
+      state.signature = signature;
+      state.renderedContext = contextKey;
+
+      const pages = pageCount();
+      if (state.page > pages - 1) state.page = pages - 1;
+      if (state.page < 0) state.page = 0;
+
+      if (dataChanged) {
+        renderBoard();
+      } else {
+        renderFooter();
+        updateTimers();
+      }
+
+      if (contextChanged || state.page !== pageBefore) {
+        resetRotation();
+      }
+
+      els.lastUpdate.textContent = `обновлено ${formatTime(Number(data.serverTime) || Date.now())}`;
+      setOnline(true);
+
+      if (!firstLoad && !contextChanged && freshIds.length > 0) {
+        playNewTicketSound();
+      }
+      return true;
+    } catch (error) {
+      console.warn('[dashboard] tickets', error);
+      setOnline(false);
+      if (options.manual) showToast('Не удалось обновить список заявок', true);
+      return false;
+    }
+  }
+
+  async function refreshAll(options = {}) {
+    els.refreshBtn.classList.add('is-spinning');
+    if (options.manual) resetRotation();
+    try {
+      await Promise.all([loadSummary(), loadTickets(options)]);
+    } finally {
+      window.setTimeout(() => els.refreshBtn.classList.remove('is-spinning'), 350);
+    }
+  }
+
+  /* ── Список и страницы ───────────────────────────────────── */
+
+  function effectivePageSize() {
+    const configured = Math.max(1, state.meta.pageSize || 6);
+    const board = els.board;
+    if (!board) return configured;
+
+    const styles = getComputedStyle(board);
+    const cols = (styles.gridTemplateColumns || '').split(' ').filter(Boolean).length || 1;
+    const gap = parseFloat(styles.rowGap || styles.gap || '16') || 16;
+    const rect = board.getBoundingClientRect();
+    const footer = document.querySelector('.bottom-bar');
+    const footerH = footer ? footer.getBoundingClientRect().height : 84;
+    // Запас под нижнюю панель/отступы, чтобы следующая карточка не уходила за край экрана.
+    const available = window.innerHeight - rect.top - footerH - 28;
+    const minCardH = 250;
+    const rows = Math.max(1, Math.floor((available + gap) / (minCardH + gap)));
+    const fit = Math.max(1, cols * rows);
+
+    // Не показываем больше, чем настроено на сервере, но и не даём карточкам уходить вниз.
+    return Math.min(configured, fit);
+  }
+
+  function pageCount() {
+    const size = effectivePageSize();
+    return Math.max(1, Math.ceil(state.tickets.length / size));
+  }
+
+  function visibleTickets() {
+    const size = effectivePageSize();
+    const start = state.page * size;
+    return state.tickets.slice(start, start + size);
+  }
+
+  function updateTabs() {
+    els.tabs.querySelectorAll('.tab').forEach((tab) => {
+      const isActive = tab.dataset.filter === state.filter;
+      tab.classList.toggle('is-active', isActive);
+      tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      tab.tabIndex = isActive ? 0 : -1;
+    });
+  }
+
+  function updateBoardHint() {
+    const base = (FILTERS[state.filter] || FILTERS.active).hint;
+    if (state.query) {
+      const count = state.tickets.length;
+      els.boardHint.textContent = `${base} · найдено ${count} ${plural(count, 'заявка', 'заявки', 'заявок')}`;
+    } else {
+      els.boardHint.textContent = base;
+    }
+  }
+
+  function renderEmpty() {
+    const filter = FILTERS[state.filter] || FILTERS.active;
+    if (state.query) {
+      els.emptyTitle.textContent = 'Ничего не найдено';
+      els.emptyText.textContent = `По запросу «${state.query}» заявок нет. Попробуйте изменить условие поиска.`;
+    } else {
+      els.emptyTitle.textContent = filter.emptyTitle;
+      els.emptyText.textContent = filter.emptyText;
+    }
+    els.empty.hidden = false;
+    els.board.hidden = true;
+  }
+
+  function renderBoard() {
+    const items = visibleTickets();
+    if (items.length === 0) {
+      els.board.replaceChildren();
+      renderEmpty();
+    } else {
+      els.empty.hidden = true;
+      els.board.hidden = false;
+      els.board.replaceChildren(...items.map(createCard));
+    }
+
+    syncBoardGarland();
+    updateBoardHint();
+    renderFooter();
+    updateTimers();
+
+    if (!state.rotateStartedAt) resetRotation();
+  }
+
+  function createCard(ticket) {
+    const card = create('article', `card status-${ticket.status}`);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute(
+      'aria-label',
+      `Заявка ${ticket.number}, кабинет ${ticket.cabinet}, ${ticket.statusLabel}. Открыть подробности`,
+    );
+    card.dataset.id = String(ticket.id);
+
+    const age = nowServer() - Number(ticket.createdAt);
+    if (ticket.status === 'new' && age > 2 * 60 * 60 * 1000) {
+      card.classList.add('is-urgent');
+    }
+
+    const top = create('div', 'card-top');
+    top.append(create('span', 'ticket-number', ticket.number));
+    top.append(create('span', `badge badge-${ticket.status}`, ticket.statusLabel));
+
+    const main = create('div', 'card-main');
+    const text = create('div', 'card-text');
+
+    const cabinet = create('div', 'card-cabinet');
+    cabinet.append(create('span', 'cabinet-label', 'Каб.'));
+    cabinet.append(create('span', 'cabinet-value', ticket.cabinet));
+
+    const problem = create('p', 'card-problem', ticket.problem);
+    problem.title = ticket.problem;
+
+    text.append(cabinet, problem);
+    main.append(text);
+
+    if (ticket.coverPhotoId) {
+      const thumb = create('div', 'card-thumb');
+      const image = document.createElement('img');
+      image.src = `/media/${ticket.coverPhotoId}`;
+      image.alt = '';
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.addEventListener('error', () => thumb.remove());
+      thumb.append(image);
+      if (Number(ticket.photoCount) > 1) {
+        thumb.append(create('span', 'photo-count', `+${Number(ticket.photoCount) - 1}`));
+      }
+      main.append(thumb);
+    }
+
+    const foot = create('div', 'card-foot');
+    const elapsed = create('span', 'card-elapsed');
+    elapsed.innerHTML = ICONS.clock;
+    const timer = create('span', '', '—');
+    timer.dataset.timer = ticket.status;
+    timer.dataset.start = String(ticket.status === 'in_progress' ? (ticket.takenAt || ticket.createdAt) : ticket.createdAt);
+    if (ticket.status === 'closed') {
+      timer.dataset.end = String(ticket.closedAt || ticket.updatedAt);
+    }
+    elapsed.title = `Создана: ${formatFull(ticket.createdAt)}`;
+    elapsed.append(timer);
+
+    const person = create('span', 'card-person');
+    if (ticket.assignee) {
+      person.append(create('span', 'person-dot'));
+      person.append(create('span', '', ticket.assignee.name));
+      person.title = `Исполнитель: ${ticket.assignee.name}`;
+    } else {
+      person.classList.add('is-unassigned');
+      person.append(create('span', '', 'Не назначена'));
+    }
+
+    foot.append(elapsed, person);
+    card.append(top, main, foot);
+
+    card.addEventListener('click', () => openDetail(ticket.id));
+    card.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openDetail(ticket.id);
+      }
+    });
+
+    return card;
+  }
+
+  function renderFooter() {
+    const pages = pageCount();
+    const size = effectivePageSize();
+    const shown = visibleTickets().length;
+    const totalLoaded = state.tickets.length;
+    const remaining = Math.max(0, totalLoaded - (state.page + 1) * size);
+
+    if (remaining > 0) {
+      els.remainingCount.textContent = 'Ещё ' + remaining;
+      els.remainingLabel.textContent = plural(remaining, 'заявка', 'заявки', 'заявок');
+    } else {
+      els.remainingCount.textContent = totalLoaded > 0 ? 'все' : '0';
+      els.remainingLabel.textContent = totalLoaded > 0 ? 'заявки показаны' : 'заявок';
+    }
+
+    els.pageLabel.textContent = 'Страница ' + (state.page + 1) + ' из ' + pages;
+
+    els.dots.replaceChildren();
+    for (let index = 0; index < pages; index += 1) {
+      const dot = create('button', 'dot' + (index === state.page ? ' is-active' : ''));
+      dot.type = 'button';
+      dot.setAttribute('aria-label', 'Страница ' + (index + 1));
+      dot.setAttribute('aria-current', index === state.page ? 'page' : 'false');
+      dot.title = 'Страница ' + (index + 1);
+      dot.addEventListener('click', () => goToPage(index));
+      els.dots.append(dot);
+    }
+
+    els.rotateToggle.textContent = state.paused ? 'Продолжить' : 'Пауза';
+    els.rotateToggle.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
+
+    if (shown === 0) {
+      els.rotateLabel.textContent = '\u2014';
+    } else if (pages <= 1) {
+      els.rotateLabel.textContent = '1 стр.';
+    } else if (state.paused) {
+      els.rotateLabel.textContent = 'пауза';
+    }
+  }
+
+  function goToPage(index) {
+    const pages = pageCount();
+    const target = Math.max(0, Math.min(pages - 1, index));
+    if (target === state.page) {
+      resetRotation();
+      return;
+    }
+    state.page = target;
+    renderBoard();
+    resetRotation();
+  }
+
+  /* ── Живые таймеры ───────────────────────────────────────── */
+
+  function updateTimers() {
+    const now = nowServer();
+    document.querySelectorAll('[data-timer]').forEach((node) => {
+      const status = node.dataset.timer;
+      const start = Number(node.dataset.start);
+      if (!Number.isFinite(start)) return;
+
+      let urgent = false;
+      if (status === 'closed') {
+        const end = Number(node.dataset.end) || now;
+        node.textContent = `Решено за ${formatDuration(end - start)}`;
+      } else if (status === 'in_progress') {
+        const elapsed = now - start;
+        node.textContent = `В работе ${formatDuration(elapsed)}`;
+        urgent = elapsed > 24 * 60 * 60 * 1000;
+      } else {
+        const elapsed = now - start;
+        node.textContent = `Ожидает ${formatDuration(elapsed)}`;
+        urgent = elapsed > 2 * 60 * 60 * 1000;
+      }
+
+      const holder = node.closest('.card-elapsed');
+      if (holder) holder.classList.toggle('is-old', urgent);
+    });
+  }
+
+  /* ── Автопрокрутка ───────────────────────────────────────── */
+
+  let progressAnimation = null;
+
+  function canRotate() {
+    return (
+      pageCount() > 1 &&
+      state.tickets.length > effectivePageSize() &&
+      !state.paused &&
+      !state.modalOpen &&
+      !state.searchFocused &&
+      document.visibilityState === 'visible'
+    );
+  }
+
+  function restartProgress() {
+    if (typeof els.progressBar.animate !== 'function') return;
+    if (progressAnimation) {
+      progressAnimation.cancel();
+      progressAnimation = null;
+    }
+    if (pageCount() <= 1 || state.tickets.length <= effectivePageSize()) return;
+
+    progressAnimation = els.progressBar.animate(
+      [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+      { duration: state.meta.rotateMs, easing: 'linear', fill: 'both' },
+    );
+    if (state.paused) progressAnimation.pause();
+  }
+
+  function resetRotation() {
+    state.rotateStartedAt = performance.now();
+    restartProgress();
+    rotationTick();
+  }
+
+  function rotationTick() {
+    if (!state.rotateStartedAt) return;
+
+    if (!canRotate()) {
+      if (state.paused) {
+        els.rotateLabel.textContent = 'пауза';
+      } else if (state.modalOpen) {
+        els.rotateLabel.textContent = 'стоп';
+      } else if (pageCount() <= 1) {
+        els.rotateLabel.textContent = state.tickets.length ? '1 стр.' : '—';
+      }
+      return;
+    }
+
+    const elapsed = performance.now() - state.rotateStartedAt;
+    const left = Math.max(0, Math.ceil((state.meta.rotateMs - elapsed) / 1000));
+    els.rotateLabel.textContent = `${left} с`;
+
+    if (elapsed >= state.meta.rotateMs) {
+      state.page = (state.page + 1) % pageCount();
+      renderBoard();
+      resetRotation();
+    }
+  }
+
+  function togglePause() {
+    state.paused = !state.paused;
+    els.rotateToggle.textContent = state.paused ? 'Продолжить' : 'Пауза';
+    els.rotateToggle.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
+    resetRotation();
+  }
+
+  /* ── Детали заявки ───────────────────────────────────────── */
+
+  function showDetailLoading() {
+    const wrap = create('div', 'detail-loading');
+    wrap.append(create('span', 'spinner'));
+    wrap.append(create('span', '', 'Загружаю заявку…'));
+    els.modalBody.replaceChildren(wrap);
+  }
+
+  function showDetailError(message) {
+    els.modalBody.replaceChildren(create('div', 'detail-error', message));
+  }
+
+  async function openDetail(id) {
+    if (state.detailAbort) state.detailAbort.abort();
+    const controller = new AbortController();
+    state.detailAbort = controller;
+
+    state.modalOpen = true;
+    state.modalId = id;
+    document.body.classList.add('modal-open');
+    els.modal.hidden = false;
+    els.modalTitle.textContent = 'Заявка';
+    els.modalSubtitle.textContent = 'Загрузка…';
+    showDetailLoading();
+    els.modalClose.focus({ preventScroll: true });
+
+    try {
+      const response = await fetch(`/api/tickets/${id}`, { cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (state.modalId !== id) return;
+      renderDetail(data);
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      if (state.modalId !== id) return;
+      console.warn('[dashboard] detail', error);
+      showDetailError('Не удалось загрузить заявку. Попробуйте открыть её ещё раз.');
+    }
+  }
+
+  function renderDetail(data) {
+    const ticket = data.ticket;
+    const photos = Array.isArray(data.photos) ? data.photos : [];
+    const comments = Array.isArray(data.comments) ? data.comments : [];
+    const events = Array.isArray(data.events) ? data.events : [];
+
+    els.modalTitle.textContent = `Заявка ${ticket.number}`;
+    els.modalSubtitle.textContent = `Кабинет ${ticket.cabinet} · создана ${formatFull(ticket.createdAt)}`;
+
+    const body = document.createDocumentFragment();
+
+    const top = create('div', 'detail-top');
+    top.append(create('span', `badge badge-${ticket.status}`, ticket.statusLabel));
+
+    const person = create('span', 'detail-person');
+    if (ticket.assignee) {
+      person.append(document.createTextNode('Исполнитель: '));
+      person.append(create('strong', '', ticket.assignee.name));
+    } else {
+      person.append(document.createTextNode('Исполнитель не назначен'));
+    }
+    top.append(person);
+
+    const statusTimer = create('span', 'detail-time', '—');
+    statusTimer.dataset.timer = ticket.status;
+    statusTimer.dataset.start = String(
+      ticket.status === 'in_progress' ? (ticket.takenAt || ticket.createdAt) : ticket.createdAt,
+    );
+    if (ticket.status === 'closed') statusTimer.dataset.end = String(ticket.closedAt || ticket.updatedAt);
+    top.append(statusTimer);
+    body.append(top);
+
+    body.append(
+      section('Проблема', create('p', 'detail-text', ticket.problem)),
+    );
+
+    if (ticket.closeReason) {
+      body.append(
+        section('Решение', create('p', 'detail-text detail-close-reason', ticket.closeReason)),
+      );
+    }
+
+    if (photos.length > 0) {
+      body.append(section(`Фотографии`, photoGrid(photos, ticket)));
+    }
+
+    const commentSection = section('Переписка', buildComments(comments, ticket));
+    const commentLabel = commentSection.querySelector('.detail-label');
+    if (commentLabel) commentLabel.append(create('span', 'count', String(comments.length)));
+    body.append(commentSection);
+
+    if (events.length > 0) {
+      const eventSection = section('История', buildEvents(events));
+      const eventLabel = eventSection.querySelector('.detail-label');
+      if (eventLabel) eventLabel.append(create('span', 'count', String(events.length)));
+      body.append(eventSection);
+    }
+
+    els.modalBody.replaceChildren(body);
+    updateTimers();
+  }
+
+  function section(label, content) {
+    const wrap = create('div', 'detail-section');
+    const heading = create('div', 'detail-label', label);
+    wrap.append(heading, content);
+    return wrap;
+  }
+
+  function photoGrid(photos, ticket) {
+    const grid = create('div', 'photo-grid');
+    photos.forEach((photo, index) => {
+      const link = document.createElement('a');
+      link.className = 'photo-item';
+      link.href = photo.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.setAttribute('aria-label', `Открыть фото ${index + 1} к заявке ${ticket.number}`);
+
+      const image = document.createElement('img');
+      image.src = photo.url;
+      image.alt = `Фото ${index + 1} к заявке ${ticket.number}`;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.addEventListener('error', () => {
+        const fallback = create('div', 'photo-item photo-fallback', 'Фото недоступно');
+        link.replaceWith(fallback);
+      });
+      link.append(image);
+      grid.append(link);
+    });
+    return grid;
+  }
+
+  function buildComments(comments, ticket) {
+    if (comments.length === 0) {
+      return create('p', 'detail-note', 'Комментариев пока нет.');
+    }
+
+    const list = create('div', 'comment-list');
+    comments.forEach((comment) => {
+      const isAdmin = comment.role === 'admin';
+      const isResolution = comment.kind === 'resolution';
+      const item = create(
+        'article',
+        `comment${isAdmin ? ' is-admin' : ''}${isResolution ? ' is-resolution' : ''}`,
+      );
+
+      item.append(create('div', 'avatar', initials(comment.authorName)));
+
+      const content = create('div', 'comment-body');
+      const head = create('div', 'comment-head');
+      head.append(create('span', 'comment-author', comment.authorName));
+
+      if (isResolution) {
+        head.append(create('span', 'role-badge is-resolution', 'Решение'));
+      } else if (isAdmin) {
+        head.append(create('span', 'role-badge is-admin', 'ИТ-отдел'));
+      } else if (comment.role === 'system') {
+        head.append(create('span', 'role-badge', 'Система'));
+      }
+
+      const time = create('span', 'comment-time', formatShort(comment.createdAt));
+      time.title = formatFull(comment.createdAt);
+      head.append(time);
+      content.append(head);
+
+      if (comment.text) content.append(create('p', 'comment-text', comment.text));
+
+      if (Array.isArray(comment.photos) && comment.photos.length > 0) {
+        content.append(photoGrid(comment.photos, ticket));
+      }
+
+      item.append(content);
+      list.append(item);
+    });
+    return list;
+  }
+
+  function buildEvents(events) {
+    const list = create('ol', 'event-list');
+    events.forEach((event) => {
+      const item = create('li', `event-item${event.type === 'closed' ? ' is-done' : ''}${event.type === 'taken' ? ' is-active' : ''}`);
+
+      const text = create('span', 'event-text');
+      if (event.actorName) {
+        text.append(create('strong', '', event.actorName));
+        text.append(document.createTextNode(' — '));
+      }
+      text.append(document.createTextNode(bullets(event.details) || EVENT_LABELS[event.type] || event.type));
+
+      const time = create('span', 'event-time', formatShort(event.createdAt));
+      time.title = formatFull(event.createdAt);
+
+      item.append(text, time);
+      list.append(item);
+    });
+    return list;
+  }
+
+  function closeDetail() {
+    if (!state.modalOpen) return;
+    state.modalOpen = false;
+    state.modalId = null;
+    if (state.detailAbort) {
+      state.detailAbort.abort();
+      state.detailAbort = null;
+    }
+    els.modal.hidden = true;
+    document.body.classList.remove('modal-open');
+    els.modalBody.replaceChildren();
+    resetRotation();
+  }
+
+  /* ── Уведомления ─────────────────────────────────────────── */
+
+  function showToast(message, isError = false) {
+    window.clearTimeout(state.toastTimer);
+    window.clearTimeout(state.toastHideTimer);
+    els.toast.textContent = message;
+    els.toast.classList.toggle('is-error', isError);
+    els.toast.hidden = false;
+    els.toast.classList.remove('is-visible');
+    window.requestAnimationFrame(() => els.toast.classList.add('is-visible'));
+
+    state.toastTimer = window.setTimeout(() => {
+      els.toast.classList.remove('is-visible');
+      state.toastHideTimer = window.setTimeout(() => {
+        els.toast.hidden = true;
+      }, 230);
+    }, 3400);
+  }
+
+  /* ── Фильтры и поиск ─────────────────────────────────────── */
+
+  function filterFromHash() {
+    const value = window.location.hash.replace(/^#\/?/, '');
+    return Object.prototype.hasOwnProperty.call(FILTERS, value) ? value : 'active';
+  }
+
+  function activateFilter(filter, options = {}) {
+    const next = Object.prototype.hasOwnProperty.call(FILTERS, filter) ? filter : 'active';
+    if (options.syncHash && window.location.hash !== `#${next}`) {
+      window.history.replaceState(null, '', `#${next}`);
+    }
+
+    if (state.filter === next && state.renderedContext) {
+      state.page = 0;
+      renderBoard();
+      resetRotation();
+      return;
+    }
+
+    state.filter = next;
+    state.page = 0;
+    updateTabs();
+    updateBoardHint();
+    resetRotation();
+    loadTickets();
+  }
+
+  let searchTimer = null;
+
+  function onSearchInput() {
+    window.clearTimeout(searchTimer);
+    const value = els.search.value.trim();
+    searchTimer = window.setTimeout(() => {
+      if (value === state.query) return;
+      state.query = value;
+      state.page = 0;
+      resetRotation();
+      loadTickets();
+    }, 320);
+  }
+
+  /* ── Инициализация ───────────────────────────────────────── */
+
+  function bindEvents() {
+    document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+    document.addEventListener('keydown', unlockAudio, { once: true });
+
+    els.tabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('.tab');
+      if (!tab) return;
+      activateFilter(tab.dataset.filter, { syncHash: true });
+    });
+
+    els.tabs.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const tabs = Array.from(els.tabs.querySelectorAll('.tab'));
+      const index = tabs.indexOf(document.activeElement);
+      if (index < 0) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowRight' ? 1 : -1;
+      const next = tabs[(index + direction + tabs.length) % tabs.length];
+      next.focus();
+      activateFilter(next.dataset.filter, { syncHash: true });
+    });
+
+    els.search.addEventListener('input', onSearchInput);
+    els.search.addEventListener('focus', () => {
+      state.searchFocused = true;
+      resetRotation();
+    });
+    els.search.addEventListener('blur', () => {
+      state.searchFocused = false;
+      resetRotation();
+    });
+    els.search.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && els.search.value) {
+        els.search.value = '';
+        onSearchInput();
+      }
+    });
+
+    els.refreshBtn.addEventListener('click', () => refreshAll({ manual: true }));
+    els.festiveToggle.addEventListener('click', () => {
+      unlockAudio();
+      setFestive(!state.festive);
+    });
+    els.soundToggle.addEventListener('click', () => {
+      unlockAudio();
+      setSound(!state.soundEnabled);
+    });
+    els.rotateToggle.addEventListener('click', togglePause);
+
+    els.modalClose.addEventListener('click', closeDetail);
+    els.modal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-close="true"]')) closeDetail();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && state.modalOpen) {
+        closeDetail();
+        return;
+      }
+      if (state.modalOpen) return;
+      if (event.target.closest('button, a, input, textarea, select, [role="button"], [contenteditable="true"]')) return;
+      if (event.key === 'ArrowRight') goToPage(state.page + 1);
+      if (event.key === 'ArrowLeft') goToPage(state.page - 1);
+      if (event.key === ' ') {
+        event.preventDefault();
+        togglePause();
+      }
+    });
+
+    window.addEventListener('hashchange', () => {
+      activateFilter(filterFromHash(), { syncHash: false });
+    });
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const pages = pageCount();
+        if (state.page > pages - 1) state.page = Math.max(0, pages - 1);
+        renderBoard();
+        resetRotation();
+      }, 150);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resetRotation();
+        refreshAll();
+      }
+    });
+  }
+
+  function startTimers() {
+    tickClock();
+    window.setInterval(tickClock, 1000);
+    window.setInterval(updateTimers, 1000);
+    window.setInterval(rotationTick, 250);
+    window.setInterval(() => loadSummary(), 15000);
+    window.setInterval(() => loadTickets(), 10000);
+  }
+
+  function init() {
+    setFestive(readSetting(SETTINGS.festive, false), false);
+    setSound(readSetting(SETTINGS.sound, true), false);
+    bindEvents();
+    updateTabs();
+    updateBoardHint();
+    state.filter = filterFromHash();
+    if (window.location.hash !== `#${state.filter}`) {
+      window.history.replaceState(null, '', `#${state.filter}`);
+    }
+    updateTabs();
+    updateBoardHint();
+    startTimers();
+    resetRotation();
+    refreshAll();
+  }
+
+  init();
+})();
