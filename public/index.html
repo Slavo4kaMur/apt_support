@@ -34,7 +34,7 @@
         </div>
       </div>
 
-      <div class="topbar-right">
+            <div class="topbar-right">
         <div class="clock-block">
           <div id="clock" class="clock">--:--:--</div>
           <div id="today" class="today">—</div>
@@ -43,7 +43,12 @@
           <span class="connection-dot" aria-hidden="true"></span>
           <span id="connectionText">Подключение…</span>
         </div>
-      </div>
+        <button id="adminLoginBtn" class="text-btn admin-login-btn" type="button" title="Вход для администратора">Войти</button>
+        <div id="adminBadge" class="admin-badge" hidden>
+          <span id="adminBadgeName" class="admin-badge-name"></span>
+          <button id="adminLogoutBtn" class="text-btn admin-logout-btn" type="button">Выйти</button>
+        </div>
+      </div></div>
     </header>
 
     <main class="layout">
@@ -201,6 +206,40 @@
           </button>
         </header>
         <div id="modalBody" class="modal-body"></div>
+      </div>
+    </div>
+
+    <div id="loginModal" class="modal" hidden>
+      <div class="modal-backdrop" data-login-close="true"></div>
+      <div class="modal-dialog modal-dialog-small" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+        <header class="modal-head">
+          <div>
+            <h2 id="loginModalTitle">Вход администратора</h2>
+            <p class="modal-subtitle">Введите ID MAX и пароль (из .env)</p>
+          </div>
+          <button id="loginModalClose" class="icon-btn modal-close" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <div class="modal-body">
+          <form id="loginForm" class="login-form" novalidate>
+            <label class="field">
+              <span class="field-label">ID MAX</span>
+              <input id="loginMaxId" class="field-input" type="text" inputmode="numeric" autocomplete="username" placeholder="Например: 174381170" />
+            </label>
+            <label class="field">
+              <span class="field-label">Пароль</span>
+              <input id="loginPassword" class="field-input" type="password" autocomplete="current-password" placeholder="Пароль из WEB_ADMIN_PASSWORD" />
+            </label>
+            <div id="loginError" class="form-error" role="alert" hidden></div>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary" id="loginSubmitBtn">Войти</button>
+              <button type="button" class="btn-secondary" id="loginCancelBtn">Отмена</button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
 

@@ -54,6 +54,12 @@ export const config = {
     pageSize,
     rotateMs: rotateSeconds * 1000,
   },
+
+  webAdmin: {
+    password: str('WEB_ADMIN_PASSWORD'),
+    sessionSecret: str('WEB_SESSION_SECRET', 'itdesk-session-secret'),
+    sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
+  },
   timezone: str('TIMEZONE', 'Europe/Moscow') || 'Europe/Moscow',
   dataDir,
   uploadDir: path.join(dataDir, 'uploads'),

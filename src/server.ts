@@ -2,14 +2,17 @@ import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { config } from './config.js';
+import { config, isAdmin } from './config.js';
 import * as store from './db.js';
 import { absoluteMediaPath } from './media.js';
 import { ticketNumber } from './time.js';
 import { STATUS_META } from './types.js';
-import type { AttachmentRow, CommentRow, TicketListItem, TicketRow } from './types.js';
+import type { AttachmentRow, CommentRow, TicketListItem, TicketStatus } from './types.js';
 
 const publicDir = path.resolve(config.root, 'public');
+const SESSION_COOKIE = 'itdesk_session';
+
+type SessionPayload = { uid: number; name: string; exp: number };
 
 function passwordMatches(provided: string, expected: string): boolean {
   const a = Buffer.from(provided);
@@ -18,8 +21,68 @@ function passwordMatches(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+function sign(value: string): string {
+  return crypto.createHmac('sha256', config.webAdmin.sessionSecret || 'itdesk').update(value).digest('base64url');
+}
+
+function makeSession(uid: number, name: string): string {
+  const payload: SessionPayload = { uid, name, exp: Date.now() + config.webAdmin.sessionTtlMs };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  return `${body}.${sign(body)}`;
+}
+
+function readSession(req: express.Request): SessionPayload | null {
+  const header = req.headers.cookie ?? '';
+  const match = header.match(/(?:^|;\s*)itdesk_session=([^;]+)/);
+  if (!match) return null;
+  const raw = decodeURIComponent(match[1]);
+  const dot = raw.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const body = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  const expected = sign(body);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionPayload;
+    if (!payload || typeof payload.uid !== 'number' || typeof payload.exp !== 'number') return null;
+    if (payload.exp < Date.now()) return null;
+    if (!isAdmin('max', payload.uid)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function setSessionCookie(res: express.Response, value: string | null): void {
+  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (value) {
+    const maxAge = Math.floor(config.webAdmin.sessionTtlMs / 1000);
+    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(value)}; ${attrs.join('; ')}; Max-Age=${maxAge}`);
+  } else {
+    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; ${attrs.join('; ')}; Max-Age=0`);
+  }
+}
+
+function requireWebAdmin(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  const session = readSession(req);
+  if (!session) {
+    res.status(401).json({ error: 'Нужен вход администратора' });
+    return;
+  }
+  (req as any).webAdmin = session;
+  next();
+}
+
 function basicAuth(req: express.Request, res: express.Response, next: express.NextFunction): void {
   if (!config.dashboard.password) {
+    next();
+    return;
+  }
+
+  // allow auth/media/api endpoints to be reachable (session protects admin actions)
+  if (req.path.startsWith('/api/admin/')) {
     next();
     return;
   }
@@ -36,7 +99,7 @@ function basicAuth(req: express.Request, res: express.Response, next: express.Ne
   }
 
   res.setHeader('WWW-Authenticate', 'Basic realm="IT Dashboard", charset="UTF-8"');
-  res.status(401).send('Требуется пароль администратора.');
+  res.status(401).send('Требуется авторизация.');
 }
 
 function photoDto(attachment: AttachmentRow) {
@@ -72,7 +135,7 @@ function ticketDto(ticket: TicketListItem) {
     statusColor: STATUS_META[ticket.status].color,
     author: { id: ticket.user_id, name: ticket.user_name },
     assignee: ticket.assignee_id
-      ? { id: ticket.assignee_id, name: ticket.assignee_name ?? 'ИТ-отдел' }
+      ? { id: ticket.assignee_id, name: ticket.assignee_name ?? 'IT-отдел' }
       : null,
     createdAt: ticket.created_at,
     updatedAt: ticket.updated_at,
@@ -100,6 +163,17 @@ function summaryDto() {
   };
 }
 
+function parseTicketId(raw: unknown): number | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const id = Number.parseInt(String(value ?? ''), 10);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return id;
+}
+
+function cleanText(value: unknown, maxLen: number): string {
+  return String(value ?? '').trim().slice(0, maxLen);
+}
+
 export function createApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
@@ -110,7 +184,7 @@ export function createApp(): express.Express {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     );
     next();
   });
@@ -121,6 +195,102 @@ export function createApp(): express.Express {
 
   app.use(basicAuth);
   app.use('/api', express.json({ limit: '256kb' }));
+
+  // --- web admin auth ---
+  app.get('/api/admin/me', (req, res) => {
+    const session = readSession(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!session) {
+      res.json({ authenticated: false, loginEnabled: Boolean(config.webAdmin.password) });
+      return;
+    }
+    res.json({ authenticated: true, loginEnabled: Boolean(config.webAdmin.password), user: { id: session.uid, name: session.name } });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const maxId = Number.parseInt(String(req.body?.maxId ?? ''), 10);
+    const password = String(req.body?.password ?? '');
+    if (!Number.isSafeInteger(maxId) || maxId <= 0 || !password) {
+      res.status(400).json({ error: 'Укажите ID MAX и пароль' });
+      return;
+    }
+    if (!config.webAdmin.password) {
+      res.status(403).json({ error: 'Веб-вход не настроен (WEB_ADMIN_PASSWORD в .env)' });
+      return;
+    }
+    if (!isAdmin('max', maxId) || !passwordMatches(password, config.webAdmin.password)) {
+      res.status(401).json({ error: 'Неверный ID или пароль' });
+      return;
+    }
+    const user = store.getUser(maxId);
+    const name = user?.name || `Админ ${maxId}`;
+    setSessionCookie(res, makeSession(maxId, name));
+    res.json({ ok: true, user: { id: maxId, name } });
+  });
+
+  app.post('/api/admin/logout', (_req, res) => {
+    setSessionCookie(res, null);
+    res.json({ ok: true });
+  });
+
+  // --- admin ticket actions ---
+  app.patch('/api/admin/tickets/:id', requireWebAdmin, (req, res) => {
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
+    const cabinet = req.body?.cabinet !== undefined ? cleanText(req.body.cabinet, 120) : undefined;
+    const problem = req.body?.problem !== undefined ? cleanText(req.body.problem, 4000) : undefined;
+    if (cabinet !== undefined && !cabinet) { res.status(400).json({ error: 'Кабинет не может быть пустым' }); return; }
+    if (problem !== undefined && !problem) { res.status(400).json({ error: 'Описание не может быть пустым' }); return; }
+    const updated = store.updateTicketFields(id, { cabinet, problem });
+    if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    const session = (req as any).webAdmin as SessionPayload;
+    store.addEvent(id, 'updated', session.uid, session.name, 'Заявка отредактирована в веб-панели');
+    res.json({ ok: true, ticket: { id: updated.id, cabinet: updated.cabinet, problem: updated.problem } });
+  });
+
+  app.post('/api/admin/tickets/:id/status', requireWebAdmin, (req, res) => {
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
+    const status = String(req.body?.status ?? '') as TicketStatus;
+    if (!['new', 'in_progress', 'closed'].includes(status)) {
+      res.status(400).json({ error: 'Неверный статус' });
+      return;
+    }
+    const session = (req as any).webAdmin as SessionPayload;
+    const updated = store.adminSetTicketStatus(id, status, session.uid, session.name);
+    if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    res.json({ ok: true, status: updated.status });
+  });
+
+  app.post('/api/admin/tickets/:id/comment', requireWebAdmin, (req, res) => {
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
+    const text = cleanText(req.body?.text, 2000);
+    if (!text) { res.status(400).json({ error: 'Комментарий не может быть пустым' }); return; }
+    const ticket = store.getTicket(id);
+    if (!ticket) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    const session = (req as any).webAdmin as SessionPayload;
+    const comment = store.addComment({
+      ticketId: id,
+      authorId: session.uid,
+      authorName: session.name,
+      role: 'admin',
+      kind: 'message',
+      text,
+      photos: [],
+    });
+    store.addEvent(id, 'commented', session.uid, session.name, 'Комментарий из веб-панели');
+    res.json({ ok: true, comment: { id: comment.id } });
+  });
+
+  app.delete('/api/admin/tickets/:id', requireWebAdmin, (req, res) => {
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
+    const ok = store.deleteTicket(id);
+    if (!ok) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    res.json({ ok: true });
+  });
 
   app.get('/api/summary', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -153,9 +323,9 @@ export function createApp(): express.Express {
 
   app.get('/api/tickets/:id', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const id = Number.parseInt(req.params.id, 10);
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Некорректный номер заявки' });
+    const id = parseTicketId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Неверный ID заявки' });
       return;
     }
     const detail = store.getTicketDetail(id);
@@ -180,8 +350,8 @@ export function createApp(): express.Express {
   });
 
   app.get('/media/:id', (req, res) => {
-    const id = Number.parseInt(req.params.id, 10);
-    if (!Number.isSafeInteger(id) || id <= 0) {
+    const id = parseTicketId(req.params.id);
+    if (!id) {
       res.status(400).end();
       return;
     }

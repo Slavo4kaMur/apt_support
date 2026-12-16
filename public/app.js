@@ -89,6 +89,18 @@
     modalBody: $('modalBody'),
     modalClose: $('modalClose'),
     toast: $('toast'),
+    adminLoginBtn: $('adminLoginBtn'),
+    adminBadge: $('adminBadge'),
+    adminBadgeName: $('adminBadgeName'),
+    adminLogoutBtn: $('adminLogoutBtn'),
+    loginModal: $('loginModal'),
+    loginModalClose: $('loginModalClose'),
+    loginForm: $('loginForm'),
+    loginMaxId: $('loginMaxId'),
+    loginPassword: $('loginPassword'),
+    loginError: $('loginError'),
+    loginSubmitBtn: $('loginSubmitBtn'),
+    loginCancelBtn: $('loginCancelBtn'),
   };
 
   const state = {
@@ -104,6 +116,8 @@
     searchFocused: false,
     modalOpen: false,
     modalId: null,
+    admin: null,
+    loginModalOpen: false,
     online: null,
     festive: false,
     soundEnabled: true,
@@ -895,10 +909,269 @@
 
   /* ── Детали заявки ───────────────────────────────────────── */
 
+  /* ── Web admin ─────────────────────────────────────────────────────── */
+
+  function updateAdminUi() {
+    const logged = Boolean(state.admin);
+    if (els.adminLoginBtn) els.adminLoginBtn.hidden = logged;
+    if (els.adminBadge) els.adminBadge.hidden = !logged;
+    if (els.adminBadgeName) els.adminBadgeName.textContent = logged ? (state.admin.name + ' (ID ' + state.admin.id + ')') : '';
+  }
+
+  async function loadAdmin() {
+    try {
+      const r = await fetch('/api/admin/me', { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      state.admin = data && data.authenticated ? data.user : null;
+    } catch {
+      state.admin = null;
+    }
+    updateAdminUi();
+  }
+
+  function openLoginModal() {
+    state.loginModalOpen = true;
+    els.loginError.hidden = true;
+    els.loginError.textContent = '';
+    els.loginPassword.value = '';
+    els.loginModal.hidden = false;
+    document.body.classList.add('modal-open');
+    window.setTimeout(() => (els.loginMaxId.value ? els.loginPassword : els.loginMaxId).focus(), 30);
+  }
+
+  function closeLoginModal() {
+    if (!state.loginModalOpen) return;
+    state.loginModalOpen = false;
+    els.loginModal.hidden = true;
+    if (!state.modalOpen) document.body.classList.remove('modal-open');
+  }
+
+  async function submitLogin(event) {
+    event.preventDefault();
+    const maxId = String(els.loginMaxId.value || '').trim();
+    const password = String(els.loginPassword.value || '');
+    els.loginError.hidden = true;
+    els.loginError.textContent = '';
+    if (!/^\d+$/.test(maxId) || !password) {
+      els.loginError.textContent = 'Введите ID MAX и пароль.';
+      els.loginError.hidden = false;
+      return;
+    }
+    els.loginSubmitBtn.disabled = true;
+    try {
+      const r = await fetch('/api/admin/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maxId: Number(maxId), password }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Ошибка входа');
+      state.admin = data.user;
+      updateAdminUi();
+      closeLoginModal();
+      showToast('Вход выполнен: ' + (state.admin?.name || 'администратор'));
+      if (state.modalOpen && state.modalId) openDetail(state.modalId);
+    } catch (err) {
+      els.loginError.textContent = err.message || 'Ошибка входа';
+      els.loginError.hidden = false;
+    } finally {
+      els.loginSubmitBtn.disabled = false;
+    }
+  }
+
+  async function logoutAdmin() {
+    try {
+      await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {}
+    state.admin = null;
+    updateAdminUi();
+    showToast('Вы вышли из режима администратора');
+    if (state.modalOpen && state.modalId) openDetail(state.modalId);
+  }
+
+  async function adminPatchTicket(id, payload) {
+    const r = await fetch('/api/admin/tickets/' + id, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Ошибка сохранения');
+    return data;
+  }
+
+  async function adminSetStatus(id, status) {
+    const r = await fetch('/api/admin/tickets/' + id + '/status', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Ошибка смены статуса');
+    return data;
+  }
+
+  async function adminDeleteTicket(id) {
+    const r = await fetch('/api/admin/tickets/' + id, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Ошибка удаления');
+    return data;
+  }
+
+  async function adminAddComment(id, text) {
+    const r = await fetch('/api/admin/tickets/' + id + '/comment', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Ошибка отправки комментария');
+    return data;
+  }
+
+  function buildAdminPanel(ticket) {
+    const wrap = create('div', 'admin-panel');
+    wrap.append(create('div', 'admin-panel-title', 'Режим администратора'));
+
+    // status
+    const statusRow = create('div', 'admin-actions-row');
+    statusRow.append(create('span', 'detail-label', 'Статус:'));
+    const statuses = [
+      { value: 'new', label: 'Новая', cls: 'status-new' },
+      { value: 'in_progress', label: 'В работе', cls: 'status-progress' },
+      { value: 'closed', label: 'Закрыта', cls: 'status-closed' },
+    ];
+    statuses.forEach((s) => {
+      const btn = create('button', 'btn-status ' + s.cls + (ticket.status === s.value ? ' is-active' : ''), s.label);
+      btn.type = 'button';
+      btn.disabled = ticket.status === s.value;
+      btn.addEventListener('click', async () => {
+        try {
+          btn.disabled = true;
+          await adminSetStatus(ticket.id, s.value);
+          showToast('Статус обновлён');
+          await refreshAll();
+          if (state.modalOpen && state.modalId === ticket.id) await openDetail(ticket.id);
+        } catch (err) {
+          showToast(err.message || 'Ошибка', true);
+          btn.disabled = false;
+        }
+      });
+      statusRow.append(btn);
+    });
+    wrap.append(statusRow);
+
+    wrap.append(create('div', 'admin-divider'));
+
+    // edit
+    const form = create('div', 'login-form');
+    const cabLabel = create('label', 'field');
+    cabLabel.append(create('span', 'field-label', 'Кабинет / место'));
+    const cabInput = create('input', 'field-input');
+    cabInput.type = 'text';
+    cabInput.value = ticket.cabinet || '';
+    cabInput.maxLength = 120;
+    cabLabel.append(cabInput);
+
+    const probLabel = create('label', 'field');
+    probLabel.append(create('span', 'field-label', 'Описание проблемы'));
+    const probInput = create('textarea', 'field-input field-textarea');
+    probInput.value = ticket.problem || '';
+    probInput.maxLength = 4000;
+    probLabel.append(probInput);
+
+    const saveRow = create('div', 'form-actions');
+    const saveBtn = create('button', 'btn-primary', 'Сохранить изменения');
+    saveBtn.type = 'button';
+    saveBtn.addEventListener('click', async () => {
+      const cabinet = cabInput.value.trim();
+      const problem = probInput.value.trim();
+      if (!cabinet || !problem) { showToast('Кабинет и описание не должны быть пустыми', true); return; }
+      saveBtn.disabled = true;
+      try {
+        await adminPatchTicket(ticket.id, { cabinet, problem });
+        showToast('Заявка сохранена');
+        await refreshAll();
+        if (state.modalOpen && state.modalId === ticket.id) await openDetail(ticket.id);
+      } catch (err) {
+        showToast(err.message || 'Ошибка', true);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+    saveRow.append(saveBtn);
+    form.append(cabLabel, probLabel, saveRow);
+    wrap.append(form);
+
+    wrap.append(create('div', 'admin-divider'));
+
+    // comment
+    const commentLabel = create('label', 'field');
+    commentLabel.append(create('span', 'field-label', 'Комментарий от администратора'));
+    const commentInput = create('textarea', 'field-input field-textarea');
+    commentInput.placeholder = 'Напишите комментарий для истории заявки...';
+    commentInput.maxLength = 2000;
+    commentLabel.append(commentInput);
+    const commentRow = create('div', 'form-actions');
+    const commentBtn = create('button', 'btn-secondary', 'Добавить комментарий');
+    commentBtn.type = 'button';
+    commentBtn.addEventListener('click', async () => {
+      const text = commentInput.value.trim();
+      if (!text) { showToast('Введите текст комментария', true); return; }
+      commentBtn.disabled = true;
+      try {
+        await adminAddComment(ticket.id, text);
+        commentInput.value = '';
+        showToast('Комментарий добавлен');
+        await refreshAll();
+        if (state.modalOpen && state.modalId === ticket.id) await openDetail(ticket.id);
+      } catch (err) {
+        showToast(err.message || 'Ошибка', true);
+      } finally {
+        commentBtn.disabled = false;
+      }
+    });
+    commentRow.append(commentBtn);
+    wrap.append(commentLabel, commentRow);
+
+    wrap.append(create('div', 'admin-divider'));
+
+    // delete
+    const danger = create('div', 'admin-danger-row');
+    danger.append(create('span', 'admin-danger-note', 'Удаление уберёт заявку, комментарии и фото безвозвратно.'));
+    const delBtn = create('button', 'btn-danger', 'Удалить заявку');
+    delBtn.type = 'button';
+    delBtn.addEventListener('click', async () => {
+      if (!window.confirm('Удалить заявку ' + ticket.number + '? Это действие необратимо.')) return;
+      delBtn.disabled = true;
+      try {
+        await adminDeleteTicket(ticket.id);
+        closeDetail();
+        showToast('Заявка удалена');
+        await refreshAll();
+      } catch (err) {
+        showToast(err.message || 'Ошибка', true);
+        delBtn.disabled = false;
+      }
+    });
+    danger.append(delBtn);
+    wrap.append(danger);
+
+    return wrap;
+  }
+
   function showDetailLoading() {
     const wrap = create('div', 'detail-loading');
     wrap.append(create('span', 'spinner'));
-    wrap.append(create('span', '', 'Загружаю заявку…'));
+    wrap.append(create('span', '', 'Загрузка заявки...'));
     els.modalBody.replaceChildren(wrap);
   }
 
@@ -916,12 +1189,12 @@
     document.body.classList.add('modal-open');
     els.modal.hidden = false;
     els.modalTitle.textContent = 'Заявка';
-    els.modalSubtitle.textContent = 'Загрузка…';
+    els.modalSubtitle.textContent = 'Загрузка...';
     showDetailLoading();
     els.modalClose.focus({ preventScroll: true });
 
     try {
-      const response = await fetch(`/api/tickets/${id}`, { cache: 'no-store', signal: controller.signal });
+      const response = await fetch('/api/tickets/' + id, { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (state.modalId !== id) return;
@@ -930,7 +1203,7 @@
       if (error.name === 'AbortError') return;
       if (state.modalId !== id) return;
       console.warn('[dashboard] detail', error);
-      showDetailError('Не удалось загрузить заявку. Попробуйте открыть её ещё раз.');
+      showDetailError('Не удалось загрузить заявку. Попробуйте открыть ещё раз.');
     }
   }
 
@@ -941,7 +1214,7 @@
     const events = Array.isArray(data.events) ? data.events : [];
 
     els.modalTitle.textContent = `Заявка ${ticket.number}`;
-    els.modalSubtitle.textContent = `Кабинет ${ticket.cabinet} · создана ${formatFull(ticket.createdAt)}`;
+    els.modalSubtitle.textContent = `Кабинет ${ticket.cabinet} • создана ${formatFull(ticket.createdAt)}`;
 
     const body = document.createDocumentFragment();
 
@@ -977,10 +1250,10 @@
     }
 
     if (photos.length > 0) {
-      body.append(section(`Фотографии`, photoGrid(photos, ticket)));
+      body.append(section('Фото', photoGrid(photos, ticket)));
     }
 
-    const commentSection = section('Переписка', buildComments(comments, ticket));
+    const commentSection = section('Комментарии', buildComments(comments, ticket));
     const commentLabel = commentSection.querySelector('.detail-label');
     if (commentLabel) commentLabel.append(create('span', 'count', String(comments.length)));
     body.append(commentSection);
@@ -990,6 +1263,10 @@
       const eventLabel = eventSection.querySelector('.detail-label');
       if (eventLabel) eventLabel.append(create('span', 'count', String(events.length)));
       body.append(eventSection);
+    }
+
+    if (state.admin) {
+      body.append(buildAdminPanel(ticket));
     }
 
     els.modalBody.replaceChildren(body);
@@ -1011,11 +1288,11 @@
       link.href = photo.url;
       link.target = '_blank';
       link.rel = 'noopener';
-      link.setAttribute('aria-label', `Открыть фото ${index + 1} к заявке ${ticket.number}`);
+      link.setAttribute('aria-label', `Открыть фото ${index + 1} по заявке ${ticket.number}`);
 
       const image = document.createElement('img');
       image.src = photo.url;
-      image.alt = `Фото ${index + 1} к заявке ${ticket.number}`;
+      image.alt = `Фото ${index + 1} по заявке ${ticket.number}`;
       image.loading = 'lazy';
       image.decoding = 'async';
       image.addEventListener('error', () => {
@@ -1051,7 +1328,7 @@
       if (isResolution) {
         head.append(create('span', 'role-badge is-resolution', 'Решение'));
       } else if (isAdmin) {
-        head.append(create('span', 'role-badge is-admin', 'ИТ-отдел'));
+        head.append(create('span', 'role-badge is-admin', 'IT-отдел'));
       } else if (comment.role === 'system') {
         head.append(create('span', 'role-badge', 'Система'));
       }
@@ -1175,6 +1452,17 @@
     document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
     document.addEventListener('keydown', unlockAudio, { once: true });
 
+    if (els.adminLoginBtn) els.adminLoginBtn.addEventListener('click', openLoginModal);
+    if (els.adminLogoutBtn) els.adminLogoutBtn.addEventListener('click', logoutAdmin);
+    if (els.loginForm) els.loginForm.addEventListener('submit', submitLogin);
+    if (els.loginModalClose) els.loginModalClose.addEventListener('click', closeLoginModal);
+    if (els.loginCancelBtn) els.loginCancelBtn.addEventListener('click', closeLoginModal);
+    if (els.loginModal) {
+      els.loginModal.addEventListener('click', (event) => {
+        if (event.target.closest('[data-login-close="true"]')) closeLoginModal();
+      });
+    }
+
     els.tabs.addEventListener('click', (event) => {
       const tab = event.target.closest('.tab');
       if (!tab) return;
@@ -1226,6 +1514,10 @@
     });
 
     document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && state.loginModalOpen) {
+        closeLoginModal();
+        return;
+      }
       if (event.key === 'Escape' && state.modalOpen) {
         closeDetail();
         return;
@@ -1286,6 +1578,7 @@
     updateBoardHint();
     startTimers();
     resetRotation();
+    loadAdmin();
     refreshAll();
   }
 

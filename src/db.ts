@@ -263,6 +263,45 @@ export function updateTicketFields(id: number, fields: { cabinet?: string; probl
   return getTicket(id);
 }
 
+export function adminSetTicketStatus(
+  id: number,
+  status: TicketStatus,
+  adminId: number,
+  adminName: string,
+): TicketRow | null {
+  const ticket = getTicket(id);
+  if (!ticket) return null;
+  if (ticket.status === status) return ticket;
+  const now = Date.now();
+  tx(() => {
+    if (status === 'new') {
+      db()
+        .prepare(
+          `UPDATE tickets SET status='new', assignee_id=NULL, assignee_name=NULL, taken_at=NULL,
+           closed_at=NULL, closed_by_id=NULL, closed_by_name=NULL, close_reason=NULL, updated_at=? WHERE id=?`,
+        )
+        .run(now, id);
+      addEvent(id, 'reopened', adminId, adminName, 'Статус изменён на «Новая» (веб)');
+    } else if (status === 'in_progress') {
+      db()
+        .prepare(
+          `UPDATE tickets SET status='in_progress', assignee_id=COALESCE(assignee_id, ?), assignee_name=COALESCE(assignee_name, ?),
+           taken_at=COALESCE(taken_at, ?), closed_at=NULL, closed_by_id=NULL, closed_by_name=NULL, close_reason=NULL, updated_at=? WHERE id=?`,
+        )
+        .run(adminId, adminName, now, now, id);
+      addEvent(id, 'taken', adminId, adminName, 'Статус изменён на «В работе» (веб)');
+    } else {
+      db()
+        .prepare(
+          `UPDATE tickets SET status='closed', closed_at=COALESCE(closed_at, ?), closed_by_id=?, closed_by_name=?, updated_at=? WHERE id=?`,
+        )
+        .run(now, adminId, adminName, now, id);
+      addEvent(id, 'closed', adminId, adminName, 'Закрыто из веб-панели');
+    }
+  });
+  return getTicket(id);
+}
+
 export function takeTicket(id: number, adminId: number, adminName: string): TicketRow | null {
   const ticket = getTicket(id);
   if (!ticket || ticket.status === 'closed') return null;
@@ -619,4 +658,25 @@ export function getAdminIdsFromTickets(): number[] {
   return (db()
     .prepare("SELECT DISTINCT assignee_id AS id FROM tickets WHERE assignee_id IS NOT NULL")
     .all() as Array<{ id: number }>).map((row) => row.id);
+}
+
+export function deleteTicket(id: number): boolean {
+  const ticket = getTicket(id);
+  if (!ticket) return false;
+  const photos = getAttachments(id);
+  tx(() => {
+    db().prepare('DELETE FROM tickets WHERE id = ?').run(id);
+  });
+  // remove files best-effort
+  for (const photo of photos) {
+    try {
+      const abs = path.isAbsolute(photo.file_path)
+        ? photo.file_path
+        : path.resolve(config.root, photo.file_path);
+      if (fs.existsSync(abs)) fs.unlinkSync(abs);
+    } catch {
+      // ignore
+    }
+  }
+  return true;
 }
