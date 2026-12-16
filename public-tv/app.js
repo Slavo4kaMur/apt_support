@@ -9,66 +9,27 @@
 
   const $ = (id) => document.getElementById(id);
   const els = {
-    clock: $('clock'),
-    today: $('today'),
-    connection: $('connection'),
-    connectionText: $('connectionText'),
-    statNew: $('statNew'),
-    statProgress: $('statProgress'),
-    statActive: $('statActive'),
-    statClosed: $('statClosed'),
     board: $('board'),
     empty: $('empty'),
-    remainingCount: $('remainingCount'),
-    remainingLabel: $('remainingLabel'),
-    dots: $('dots'),
-    pageLabel: $('pageLabel'),
-    rotateLabel: $('rotateLabel'),
-    progressBar: $('progressBar'),
-    lastUpdate: $('lastUpdate'),
-    boardHint: $('boardHint'),
-    soundToggle: $('soundToggle'),
-    toast: $('toast'),
   };
 
   const state = {
     tickets: [],
-    total: 0,
     page: 0,
     pageSize: 6,
     signature: '',
-    meta: { rotateMs: 12000, timezone: 'Europe/Moscow' },
+    rotateMs: 12000,
     serverOffset: 0,
     rotateStartedAt: 0,
-    soundEnabled: true,
     knownTicketIds: null,
     audioContext: null,
     audioUnlocked: false,
-    online: null,
-    toastTimer: null,
-    toastHideTimer: null,
+    soundEnabled: true,
   };
 
-  const numberFormat = new Intl.NumberFormat('ru-RU');
-  const fmtCache = new Map();
-
-  function tz() { return state.meta.timezone || 'Europe/Moscow'; }
-  function fmt(kind) {
-    const key = kind + '|' + tz();
-    const cached = fmtCache.get(key);
-    if (cached) return cached;
-    let opt;
-    if (kind === 'clock') opt = { timeZone: tz(), hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };
-    else if (kind === 'date') opt = { timeZone: tz(), weekday: 'long', day: 'numeric', month: 'long' };
-    else opt = { timeZone: tz(), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
-    let inst;
-    try { inst = new Intl.DateTimeFormat('ru-RU', opt); } catch { inst = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
-    fmtCache.set(key, inst);
-    return inst;
+  function readSoundSetting() {
+    try { return window.localStorage.getItem('itdesk.tv.sound') !== '0'; } catch { return true; }
   }
-  function formatClock(ms) { return fmt('clock').format(new Date(ms)); }
-  function formatDate(ms) { return fmt('date').format(new Date(ms)); }
-  function formatShort(ms) { return fmt('short').format(new Date(ms)); }
   function nowServer() { return Date.now() + state.serverOffset; }
 
   function formatDuration(ms) {
@@ -84,15 +45,6 @@
     return rest > 0 ? days + ' д ' + rest + ' ч' : days + ' д';
   }
 
-  function plural(n, one, few, many) {
-    const abs = Math.abs(n) % 100;
-    const last = abs % 10;
-    if (abs > 10 && abs < 20) return many;
-    if (last > 1 && last < 5) return few;
-    if (last === 1) return one;
-    return many;
-  }
-
   function create(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -100,21 +52,6 @@
     return node;
   }
 
-  function readSoundSetting() {
-    try { return window.localStorage.getItem('itdesk.tv.sound') !== '0'; } catch { return true; }
-  }
-  function writeSoundSetting(enabled) {
-    try { window.localStorage.setItem('itdesk.tv.sound', enabled ? '1' : '0'); } catch {}
-  }
-  function setSound(enabled, persist) {
-    state.soundEnabled = enabled;
-    if (els.soundToggle) {
-      els.soundToggle.textContent = enabled ? 'Звук вкл' : 'Звук выкл';
-      els.soundToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-      els.soundToggle.title = enabled ? 'Выключить звук новой заявки' : 'Включить звук новой заявки';
-    }
-    if (persist) writeSoundSetting(enabled);
-  }
   function unlockAudio() {
     if (state.audioUnlocked) return;
     const AudioClass = window.AudioContext || window.webkitAudioContext;
@@ -128,6 +65,7 @@
       state.audioUnlocked = true;
     } catch { state.audioUnlocked = true; }
   }
+
   function playNewTicketSound() {
     if (!state.soundEnabled || document.hidden) return;
     unlockAudio();
@@ -159,45 +97,13 @@
     });
   }
 
-  function setOnline(ok) {
-    const prev = state.online;
-    state.online = ok;
-    els.connection.classList.remove('is-loading', 'is-online', 'is-offline');
-    els.connection.classList.add(ok ? 'is-online' : 'is-offline');
-    els.connectionText.textContent = ok ? 'Онлайн' : 'Нет связи';
-    if (prev === true && !ok) showToast('Нет связи с сервером. Пробуем ещё раз.', true);
-    if (prev === false && ok) showToast('Связь восстановлена');
-  }
-
-  function tickClock() {
-    const now = Date.now();
-    els.clock.textContent = formatClock(now);
-    const today = formatDate(now);
-    els.today.textContent = today.charAt(0).toUpperCase() + today.slice(1);
-  }
-
   async function loadSummary() {
     try {
       const r = await fetch('/api/summary', { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) return;
       const data = await r.json();
-      applySummary(data);
-      setOnline(true);
-    } catch (e) {
-      console.warn('[tv] summary', e);
-      setOnline(false);
-    }
-  }
-
-  function applySummary(data) {
-    state.meta.rotateMs = Math.max(3000, Number(data.meta?.rotateMs) || state.meta.rotateMs);
-    state.meta.timezone = data.meta?.timezone || state.meta.timezone;
-    fmtCache.clear();
-    tickClock();
-    els.statNew.textContent = numberFormat.format(Number(data.newCount) || 0);
-    els.statProgress.textContent = numberFormat.format(Number(data.inProgressCount) || 0);
-    els.statActive.textContent = numberFormat.format(Number(data.activeCount) || 0);
-    els.statClosed.textContent = numberFormat.format(Number(data.closedToday) || 0);
+      state.rotateMs = Math.max(3000, Number(data.meta?.rotateMs) || state.rotateMs);
+    } catch {}
   }
 
   function pageCount() {
@@ -212,9 +118,8 @@
     try {
       const params = new URLSearchParams({ status: 'active', limit: '500' });
       const r = await fetch('/api/tickets?' + params.toString(), { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) return;
       const data = await r.json();
-      state.total = Number(data.total) || 0;
       state.serverOffset = Number(data.serverTime) - Date.now();
 
       const incoming = Array.isArray(data.tickets) ? data.tickets : [];
@@ -224,7 +129,7 @@
       if (first) state.knownTicketIds = new Set(ids);
       else ids.forEach((id) => state.knownTicketIds.add(id));
 
-      const signature = JSON.stringify(incoming.map((t) => [t.id, t.status, t.updatedAt, t.cabinet, t.problem, t.assignee?.name || '']));
+      const signature = JSON.stringify(incoming.map((t) => [t.id, t.status, t.updatedAt, t.cabinet, t.problem, t.assignee?.name || '', t.takenAt, t.closedAt, t.createdAt]));
       const changed = signature !== state.signature;
       state.tickets = incoming;
       state.signature = signature;
@@ -233,15 +138,10 @@
       if (state.page > pages - 1) state.page = pages - 1;
       if (state.page < 0) state.page = 0;
 
-      if (changed) renderBoard(); else { renderFooter(); updateTimers(); }
-      els.lastUpdate.textContent = 'Обновлено ' + formatShort(Number(data.serverTime) || Date.now());
-      setOnline(true);
-
+      if (changed) renderBoard(); else updateTimers();
+      if (!state.rotateStartedAt) resetRotation();
       if (!first && fresh.length > 0) playNewTicketSound();
-    } catch (e) {
-      console.warn('[tv] tickets', e);
-      setOnline(false);
-    }
+    } catch {}
   }
 
   function renderBoard() {
@@ -250,14 +150,12 @@
       els.board.replaceChildren();
       els.board.hidden = true;
       els.empty.hidden = false;
-    } else {
-      els.empty.hidden = true;
-      els.board.hidden = false;
-      els.board.replaceChildren(...items.map(createCard));
+      return;
     }
-    renderFooter();
+    els.empty.hidden = true;
+    els.board.hidden = false;
+    els.board.replaceChildren(...items.map(createCard));
     updateTimers();
-    if (!state.rotateStartedAt) resetRotation();
   }
 
   function createCard(ticket) {
@@ -265,7 +163,7 @@
     const card = create('article', 'card status-' + ticket.status);
 
     const top = create('div', 'card-top');
-    const meta = create('div', 'card-main-meta');
+    const meta = create('div', 'meta');
     meta.append(create('span', 'ticket-number', ticket.number || ('#' + ticket.id)));
     meta.append(create('span', 'cabinet', 'Каб. ' + (ticket.cabinet || '—')));
     top.append(meta);
@@ -284,7 +182,6 @@
       person.textContent = ticket.assignee.name;
     } else {
       person.textContent = 'Не назначен';
-      person.classList.add('is-unassigned');
     }
 
     foot.append(elapsed, person);
@@ -314,79 +211,22 @@
     });
   }
 
-  function renderFooter() {
-    const pages = pageCount();
-    const shown = visibleTickets().length;
-    const totalLoaded = state.tickets.length;
-    const remaining = Math.max(0, totalLoaded - (state.page + 1) * state.pageSize);
-
-    if (remaining > 0) {
-      els.remainingCount.textContent = 'Ещё ' + remaining;
-      els.remainingLabel.textContent = plural(remaining, 'заявка', 'заявки', 'заявок');
-    } else {
-      els.remainingCount.textContent = totalLoaded > 0 ? 'Все' : '0';
-      els.remainingLabel.textContent = totalLoaded > 0 ? 'заявки показаны' : 'заявок';
-    }
-
-    els.pageLabel.textContent = 'Страница ' + (state.page + 1) + ' из ' + pages;
-
-    els.dots.replaceChildren();
-    for (let index = 0; index < pages; index += 1) {
-      const dot = create('span', 'dot' + (index === state.page ? ' is-active' : ''));
-      els.dots.append(dot);
-    }
-  }
-
-  let progressAnimation = null;
-  function restartProgress() {
-    if (typeof els.progressBar.animate !== 'function') return;
-    if (progressAnimation) { progressAnimation.cancel(); progressAnimation = null; }
-    if (pageCount() <= 1) { els.progressBar.style.transform = 'scaleX(0)'; return; }
-    progressAnimation = els.progressBar.animate(
-      [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
-      { duration: state.meta.rotateMs, easing: 'linear', fill: 'both' },
-    );
-  }
-  function resetRotation() {
-    state.rotateStartedAt = performance.now();
-    restartProgress();
-    rotationTick();
-  }
+  function resetRotation() { state.rotateStartedAt = performance.now(); }
   function rotationTick() {
     if (!state.rotateStartedAt) return;
     const pages = pageCount();
-    if (pages <= 1 || document.visibilityState !== 'visible') {
-      els.rotateLabel.textContent = pages <= 1 ? (state.tickets.length ? '1 стр.' : '—') : '—';
-      return;
-    }
+    if (pages <= 1 || document.visibilityState !== 'visible') return;
     const elapsed = performance.now() - state.rotateStartedAt;
-    const left = Math.max(0, Math.ceil((state.meta.rotateMs - elapsed) / 1000));
-    els.rotateLabel.textContent = left + ' с';
-    if (elapsed >= state.meta.rotateMs) {
+    if (elapsed >= state.rotateMs) {
       state.page = (state.page + 1) % pages;
       renderBoard();
       resetRotation();
     }
   }
 
-  function showToast(message, isError) {
-    window.clearTimeout(state.toastTimer);
-    window.clearTimeout(state.toastHideTimer);
-    els.toast.textContent = message;
-    els.toast.classList.toggle('is-error', Boolean(isError));
-    els.toast.hidden = false;
-    els.toast.classList.remove('is-visible');
-    window.requestAnimationFrame(() => els.toast.classList.add('is-visible'));
-    state.toastTimer = window.setTimeout(() => {
-      els.toast.classList.remove('is-visible');
-      state.toastHideTimer = window.setTimeout(() => { els.toast.hidden = true; }, 230);
-    }, 3400);
-  }
-
   function bindEvents() {
     document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
     document.addEventListener('keydown', unlockAudio, { once: true });
-    els.soundToggle.addEventListener('click', () => { unlockAudio(); setSound(!state.soundEnabled, true); });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') { resetRotation(); refreshAll(); }
     });
@@ -397,8 +237,6 @@
   }
 
   function startTimers() {
-    tickClock();
-    window.setInterval(tickClock, 1000);
     window.setInterval(updateTimers, 1000);
     window.setInterval(rotationTick, 250);
     window.setInterval(loadSummary, 15000);
@@ -406,7 +244,7 @@
   }
 
   function init() {
-    setSound(readSoundSetting(), false);
+    state.soundEnabled = readSoundSetting();
     bindEvents();
     startTimers();
     resetRotation();
