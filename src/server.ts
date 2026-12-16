@@ -11,6 +11,7 @@ import type { AttachmentRow, CommentRow, TicketListItem, TicketStatus } from './
 
 const publicDir = path.resolve(config.root, 'public');
 const tvPublicDir = path.resolve(config.root, 'public-tv');
+const tvNewYearPublicDir = path.resolve(config.root, 'public-tv-newyear');
 const SESSION_COOKIE = 'itdesk_session';
 
 type SessionPayload = { uid: number; name: string; exp: number };
@@ -362,7 +363,7 @@ export function createApp(): express.Express {
   return app;
 }
 
-export function createTvApp(): express.Express {
+export function createTvApp(staticDir: string = tvPublicDir): express.Express {
   const app = express();
   registerCommon(app);
   app.use((req, res, next) => {
@@ -378,17 +379,18 @@ export function createTvApp(): express.Express {
     res.status(401).send('Требуется авторизация.');
   });
   registerReadApi(app);
-  app.use(express.static(tvPublicDir, { index: 'index.html', maxAge: 0, etag: true }));
+  app.use(express.static(staticDir, { index: 'index.html', maxAge: 0, etag: true }));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Не найдено' }); });
   app.use((_req, res) => { res.status(404).send('Страница не найдена'); });
   return app;
 }
 
-export type WebServers = { main: import('node:http').Server; tv: import('node:http').Server | null };
+export type WebServers = { main: import('node:http').Server; tv: import('node:http').Server | null; tvNewYear: import('node:http').Server | null };
 
 export function startWebServer(): Promise<WebServers> {
   const app = createApp();
-  const tvApp = createTvApp();
+  const tvApp = createTvApp(tvPublicDir);
+  const tvNyApp = createTvApp(tvNewYearPublicDir);
   return new Promise((resolve, reject) => {
     const main = app.listen(config.port, config.host, () => {
       console.log(`[web] Табло доступно на http://localhost:${config.port} (${config.host})`);
@@ -404,7 +406,18 @@ export function startWebServer(): Promise<WebServers> {
         tv = tvServer;
       }
 
-      resolve({ main, tv });
+      let tvNewYear: import('node:http').Server | null = null;
+      if (config.tvNewYearPort && config.tvNewYearPort !== config.port && config.tvNewYearPort !== config.tvPort) {
+        const nyServer = tvNyApp.listen(config.tvNewYearPort, config.host, () => {
+          console.log(`[web] TV-табло (новогоднее) доступно на http://localhost:${config.tvNewYearPort} (${config.host})`);
+        });
+        nyServer.on('error', (err) => {
+          console.error(`[web] Не удалось запустить новогоднее TV-табло на порту ${config.tvNewYearPort}:`, err);
+        });
+        tvNewYear = nyServer;
+      }
+
+      resolve({ main, tv, tvNewYear });
     });
     main.on('error', reject);
   });

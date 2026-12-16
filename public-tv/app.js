@@ -11,6 +11,10 @@
   const els = {
     board: $('board'),
     empty: $('empty'),
+    pageLabel: $('pageLabel'),
+    rotateLabel: $('rotateLabel'),
+    progressBar: $('progressBar'),
+    pager: document.querySelector('.pager'),
   };
 
   const state = {
@@ -139,6 +143,7 @@
       if (state.page < 0) state.page = 0;
 
       if (changed) renderBoard(); else updateTimers();
+      renderPager();
       if (!state.rotateStartedAt) resetRotation();
       if (!first && fresh.length > 0) playNewTicketSound();
     } catch {}
@@ -211,12 +216,39 @@
     });
   }
 
-  function resetRotation() { state.rotateStartedAt = performance.now(); }
+  let progressAnimation = null;
+  function restartProgress() {
+    if (!els.progressBar || typeof els.progressBar.animate !== 'function') return;
+    if (progressAnimation) { progressAnimation.cancel(); progressAnimation = null; }
+    if (pageCount() <= 1) { els.progressBar.style.transform = 'scaleX(0)'; return; }
+    progressAnimation = els.progressBar.animate(
+      [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+      { duration: state.rotateMs, easing: 'linear', fill: 'both' },
+    );
+  }
+
+  function renderPager() {
+    const pages = pageCount();
+    if (els.pageLabel) els.pageLabel.textContent = (state.page + 1) + ' / ' + pages;
+    if (els.pager) els.pager.classList.toggle('is-single', pages <= 1);
+  }
+
+  function resetRotation() {
+    state.rotateStartedAt = performance.now();
+    renderPager();
+    restartProgress();
+    rotationTick();
+  }
   function rotationTick() {
     if (!state.rotateStartedAt) return;
     const pages = pageCount();
-    if (pages <= 1 || document.visibilityState !== 'visible') return;
+    if (pages <= 1 || document.visibilityState !== 'visible') {
+      if (els.rotateLabel) els.rotateLabel.textContent = pages <= 1 ? '' : '—';
+      return;
+    }
     const elapsed = performance.now() - state.rotateStartedAt;
+    const left = Math.max(0, Math.ceil((state.rotateMs - elapsed) / 1000));
+    if (els.rotateLabel) els.rotateLabel.textContent = left + ' с';
     if (elapsed >= state.rotateMs) {
       state.page = (state.page + 1) % pages;
       renderBoard();

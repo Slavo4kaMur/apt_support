@@ -47,6 +47,7 @@ export const config = {
   },
   port: int('PORT', 3000),
   tvPort: int('TV_PORT', 3001),
+  tvNewYearPort: int('TV_NEWYEAR_PORT', 3002),
   host: str('HOST', '0.0.0.0'),
   dashboard: {
     title: str('DASHBOARD_TITLE', 'ИТ-заявки') || 'ИТ-заявки',

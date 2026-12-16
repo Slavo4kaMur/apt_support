@@ -44,6 +44,7 @@ async function main(): Promise<void> {
     bot.stop();
     servers.main.close();
     servers.tv?.close();
+    servers.tvNewYear?.close();
     closeDb();
     process.exit(0);
   };

@@ -1,0 +1,270 @@
+/* TV board: only tickets, 6 per screen, big text, minimal empty space */
+:root{
+  --bg:#07101d;
+  --panel:#101b31;
+  --line:rgba(255,255,255,.10);
+  --text:#f3f7ff;
+  --muted:#b7c7dd;
+  --new:#f5b83d;
+  --progress:#4d9fff;
+  --closed:#3ddc97;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  font-family:Segoe UI,system-ui,-apple-system,Arial,sans-serif;
+  color:var(--text);
+  background:linear-gradient(180deg,#0b1730,#060d1a);
+  overflow:hidden;
+}
+.layout{
+  height:100%;
+  padding:14px 14px 10px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  min-height:0;
+}
+.board{
+  flex:1;
+  min-height:0;
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0,1fr));
+  grid-template-rows:repeat(3, minmax(0,1fr));
+  gap:12px;
+}
+.card{
+  background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.025));
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:14px 16px;
+  min-width:0;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  overflow:hidden;
+}
+.card.status-new{border-left:6px solid var(--new)}
+.card.status-in_progress{border-left:6px solid var(--progress)}
+.card.status-closed{border-left:6px solid var(--closed)}
+
+.card-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-width:0;
+}
+.meta{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+  flex:1;
+}
+.ticket-number{
+  font-size:30px;
+  font-weight:800;
+  line-height:1;
+  white-space:nowrap;
+  color:#fff;
+}
+.cabinet{
+  font-size:24px;
+  font-weight:700;
+  line-height:1.1;
+  color:#dcebff;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  min-width:0;
+}
+.badge{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:8px 12px;
+  border-radius:10px;
+  font-size:16px;
+  font-weight:800;
+  white-space:nowrap;
+  border:1px solid transparent;
+  flex:0 0 auto;
+}
+.badge-new{color:#ffd98a; background:rgba(245,184,61,.14); border-color:rgba(245,184,61,.28)}
+.badge-in_progress{color:#b9d6ff; background:rgba(77,159,255,.14); border-color:rgba(77,159,255,.28)}
+.badge-closed{color:#b2f2d8; background:rgba(61,220,151,.14); border-color:rgba(61,220,151,.28)}
+
+.card-problem{
+  margin:0;
+  font-size:34px;
+  line-height:1.18;
+  font-weight:700;
+  color:#f5f8ff;
+  overflow:hidden;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:4;
+  white-space:pre-line;
+  word-break:break-word;
+}
+.card-foot{
+  margin-top:auto;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  font-size:20px;
+  color:var(--muted);
+  min-width:0;
+}
+.card-elapsed{
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.card-elapsed.is-old{color:#ffd089}
+.card-person{
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  text-align:right;
+}
+
+.empty{
+  flex:1;
+  min-height:0;
+  display:grid;
+  place-items:center;
+  border:1px dashed rgba(255,255,255,.12);
+  border-radius:16px;
+}
+.empty[hidden]{display:none !important}
+.empty-text{
+  margin:0;
+  font-size:42px;
+  font-weight:700;
+  color:#d7e4f7;
+}
+
+/* page switch strip */
+.pager{
+  flex:0 0 auto;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:2px 2px 0;
+  min-height:18px;
+}
+.pager-meta{
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+  white-space:nowrap;
+  font-size:16px;
+  color:var(--muted);
+  font-variant-numeric:tabular-nums;
+  min-width:84px;
+}
+.page-label{color:#dbe8fb; font-weight:700}
+.rotate-label{min-width:28px}
+.progress{
+  flex:1;
+  height:7px;
+  border-radius:999px;
+  background:rgba(255,255,255,.10);
+  overflow:hidden;
+}
+.progress-bar{
+  height:100%;
+  width:100%;
+  transform-origin:left center;
+  transform:scaleX(0);
+  background:linear-gradient(90deg,#4d9fff,#3ddc97);
+  border-radius:inherit;
+}
+.pager.is-single .progress-bar{transform:scaleX(0) !important}
+
+@media (max-width: 1400px){
+  .ticket-number{font-size:26px}
+  .cabinet{font-size:20px}
+  .card-problem{font-size:30px; -webkit-line-clamp:4}
+  .card-foot{font-size:18px}
+}
+@media (max-width: 1100px){
+  body{overflow:auto}
+  .layout{height:auto; min-height:100%}
+  .board{grid-template-rows:none; grid-auto-rows:minmax(180px, auto)}
+  .card-problem{font-size:26px}
+}
+
+
+/* New Year theme */
+body{
+  background:
+    radial-gradient(900px 500px at 15% -10%, rgba(70, 140, 255, .22), transparent 60%),
+    radial-gradient(700px 500px at 90% 0%, rgba(255, 90, 120, .16), transparent 55%),
+    linear-gradient(180deg,#0a1b35,#050b17);
+}
+body::before{
+  content:"";
+  position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, rgba(255,255,255,.9) 50%, transparent 52%),
+    radial-gradient(2px 2px at 80px 120px, rgba(255,255,255,.7) 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 150px 60px, rgba(255,255,255,.8) 50%, transparent 52%),
+    radial-gradient(2px 2px at 220px 160px, rgba(255,255,255,.6) 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 300px 40px, rgba(255,255,255,.75) 50%, transparent 52%);
+  background-size: 320px 180px;
+  opacity:.55;
+}
+.layout{position:relative; z-index:1;}
+.layout::before{
+  content:"";
+  position:absolute; left:14px; right:14px; top:6px; height:14px;
+  border-radius:999px;
+  background:
+    radial-gradient(circle at 10px 7px, #ff5a6a 0 5px, transparent 6px),
+    radial-gradient(circle at 50px 7px, #ffd86b 0 5px, transparent 6px),
+    radial-gradient(circle at 90px 7px, #6dffb0 0 5px, transparent 6px),
+    radial-gradient(circle at 130px 7px, #6db7ff 0 5px, transparent 6px),
+    radial-gradient(circle at 170px 7px, #ff7ad9 0 5px, transparent 6px);
+  background-size: 200px 14px;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 0 6px rgba(255,255,255,.25));
+  opacity:.95;
+}
+.board{padding-top:8px;}
+.card{
+  background:linear-gradient(180deg, rgba(24,42,72,.92), rgba(12,24,44,.94));
+  border-color:rgba(180,220,255,.16);
+  box-shadow:0 10px 28px rgba(0,0,0,.28), inset 0 0 0 1px rgba(255,255,255,.03);
+}
+.card-top .meta::before{
+  content:"🎄 ";
+  font-size:22px;
+  margin-right:2px;
+  filter:saturate(1.1);
+}
+.cabinet{color:#e8f2ff;}
+.badge-new{box-shadow:0 0 0 1px rgba(245,184,61,.15), 0 0 18px rgba(245,184,61,.12);}
+.badge-in_progress{box-shadow:0 0 0 1px rgba(77,159,255,.15), 0 0 18px rgba(77,159,255,.12);}
+.badge-closed{box-shadow:0 0 0 1px rgba(61,220,151,.15), 0 0 18px rgba(61,220,151,.12);}
+.progress{
+  background:rgba(255,255,255,.12);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.04);
+}
+.progress-bar{
+  background:linear-gradient(90deg,#ff5a6a,#ffd86b,#6dffb0,#6db7ff,#ff7ad9);
+  background-size:200% 100%;
+  animation:nybar 3s linear infinite;
+}
+@keyframes nybar{
+  from{background-position:0% 50%}
+  to{background-position:200% 50%}
+}
+.page-label{color:#fff3c4}
+.empty-text::before{content:"🎅 ";}
+
