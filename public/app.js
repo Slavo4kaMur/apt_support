@@ -1101,7 +1101,8 @@
     }
     if (els.adminSoundHint) {
       const current = sounds.find((sound) => String(sound.id) === String(data.current));
-      els.adminSoundHint.textContent = 'Сейчас: ' + (current ? current.name : data.current || 'Стандартный');
+      els.adminSoundHint.textContent =
+        'Сейчас: ' + (current ? current.name : data.current || 'Стандартный') + ' · сервер: ' + window.location.host;
     }
     return data;
   }
@@ -1626,6 +1627,14 @@
 
     if (els.adminLoginBtn) els.adminLoginBtn.addEventListener('click', openLoginModal);
     if (els.adminLogoutBtn) els.adminLogoutBtn.addEventListener('click', logoutAdmin);
+    if (els.soundMenu) {
+      els.soundMenu.addEventListener('toggle', () => {
+        if (els.soundMenu.open && state.admin) adminLoadSounds().catch(() => {});
+      });
+    }
+    window.setInterval(() => {
+      if (state.admin && els.soundMenu && !els.soundMenu.open) adminLoadSounds().catch(() => {});
+    }, 20000);
     if (els.adminSoundRefresh) {
       els.adminSoundRefresh.addEventListener('click', async () => {
         try {
