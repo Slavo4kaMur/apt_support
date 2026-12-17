@@ -70,15 +70,7 @@
     } catch { state.audioUnlocked = true; }
   }
 
-  function playNewTicketSound() {
-    if (!state.soundEnabled || document.hidden) return;
-    unlockAudio();
-    const context = state.audioContext;
-    if (!context) return;
-    if (context.state === 'suspended') {
-      const resumed = context.resume();
-      if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
-    }
+  function playDefaultNotes(context) {
     const now = context.currentTime;
     const notes = [
       { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
@@ -99,6 +91,40 @@
       oscillator.start(start);
       oscillator.stop(end);
     });
+  }
+
+  async function playSelectedSound(context) {
+    try {
+      const r = await fetch('/api/sounds/audio', { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 404) {
+        playDefaultNotes(context);
+        return;
+      }
+      if (!r.ok) return;
+      const data = await r.arrayBuffer();
+      const decoded = await context.decodeAudioData(data);
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = decoded;
+      gain.gain.value = 0.9;
+      source.connect(gain);
+      gain.connect(context.destination);
+      source.start();
+    } catch {
+      playDefaultNotes(context);
+    }
+  }
+
+  function playNewTicketSound() {
+    if (!state.soundEnabled || document.hidden) return;
+    unlockAudio();
+    const context = state.audioContext;
+    if (!context) return;
+    if (context.state === 'suspended') {
+      const resumed = context.resume();
+      if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
+    }
+    playSelectedSound(context);
   }
 
   async function loadSummary() {

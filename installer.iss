@@ -29,6 +29,9 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "autostart"; Description: "Запускать IT Desk при входе в Windows"; GroupDescription: "Автозапуск:"
 
+[Dirs]
+Name: "{app}\sounds"
+
 [Files]
 Source: "src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "public\*"; DestDir: "{app}\public"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -36,6 +39,7 @@ Source: "public-tv\*"; DestDir: "{app}\public-tv"; Flags: ignoreversion recurses
 Source: "public-tv-newyear\*"; DestDir: "{app}\public-tv-newyear"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "certs\*"; DestDir: "{app}\certs"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "sounds\*"; DestDir: "{app}\sounds"; Flags: ignoreversion
 Source: "package.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "package-lock.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tsconfig.json"; DestDir: "{app}"; Flags: ignoreversion

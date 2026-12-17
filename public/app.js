@@ -93,6 +93,13 @@
     adminBadge: $('adminBadge'),
     adminBadgeName: $('adminBadgeName'),
     adminLogoutBtn: $('adminLogoutBtn'),
+    soundMenu: $('soundMenu'),
+    adminSoundSelect: $('adminSoundSelect'),
+    adminSoundRefresh: $('adminSoundRefresh'),
+    adminSoundApply: $('adminSoundApply'),
+    adminSoundFile: $('adminSoundFile'),
+    adminSoundUpload: $('adminSoundUpload'),
+    adminSoundHint: $('adminSoundHint'),
     loginModal: $('loginModal'),
     loginModalClose: $('loginModalClose'),
     loginForm: $('loginForm'),
@@ -400,16 +407,7 @@
     }
   }
 
-  function playNewTicketSound() {
-    if (!state.soundEnabled || document.hidden) return;
-    unlockAudio();
-    const context = state.audioContext;
-    if (!context) return;
-    if (context.state === 'suspended') {
-      const resumed = context.resume();
-      if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
-    }
-
+  function playDefaultNotes(context) {
     const now = context.currentTime;
     const notes = [
       { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
@@ -431,6 +429,40 @@
       oscillator.start(start);
       oscillator.stop(end);
     });
+  }
+
+  async function playSelectedSound(context) {
+    try {
+      const r = await fetch('/api/sounds/audio', { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 404) {
+        playDefaultNotes(context);
+        return;
+      }
+      if (!r.ok) return;
+      const data = await r.arrayBuffer();
+      const decoded = await context.decodeAudioData(data);
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = decoded;
+      gain.gain.value = 0.9;
+      source.connect(gain);
+      gain.connect(context.destination);
+      source.start();
+    } catch {
+      playDefaultNotes(context);
+    }
+  }
+
+  function playNewTicketSound() {
+    if (!state.soundEnabled || document.hidden) return;
+    unlockAudio();
+    const context = state.audioContext;
+    if (!context) return;
+    if (context.state === 'suspended') {
+      const resumed = context.resume();
+      if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
+    }
+    playSelectedSound(context);
   }
 
   /* ── Состояние соединения и часы ─────────────────────────── */
@@ -916,6 +948,8 @@
     if (els.adminLoginBtn) els.adminLoginBtn.hidden = logged;
     if (els.adminBadge) els.adminBadge.hidden = !logged;
     if (els.adminBadgeName) els.adminBadgeName.textContent = logged ? String(state.admin.name || 'Администратор') : '';
+    if (els.soundMenu && !logged) els.soundMenu.open = false;
+    if (logged) adminLoadSounds().catch(() => {});
   }
 
   async function loadAdmin() {
@@ -1053,6 +1087,52 @@
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Ошибка назначения исполнителя');
+    return data;
+  }
+
+  async function adminLoadSounds() {
+    const r = await fetch('/api/sounds', { cache: 'no-store', credentials: 'same-origin' });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Не удалось получить список звуков');
+    const sounds = Array.isArray(data.sounds) ? data.sounds : [];
+    if (els.adminSoundSelect) {
+      els.adminSoundSelect.replaceChildren();
+      sounds.forEach((sound) => {
+        const opt = create('option', '', sound.name || String(sound.id));
+        opt.value = String(sound.id);
+        els.adminSoundSelect.append(opt);
+      });
+      if (data.current) els.adminSoundSelect.value = String(data.current);
+    }
+    if (els.adminSoundHint) {
+      const current = sounds.find((sound) => String(sound.id) === String(data.current));
+      els.adminSoundHint.textContent = 'Сейчас: ' + (current ? current.name : data.current || 'Стандартный');
+    }
+    return data;
+  }
+
+  async function adminSetSound(name) {
+    const r = await fetch('/api/admin/sounds', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Не удалось установить звук');
+    return data;
+  }
+
+  async function adminUploadSound(file) {
+    const body = await file.arrayBuffer();
+    const r = await fetch('/api/admin/sounds/upload?name=' + encodeURIComponent(file.name), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'audio/mpeg' },
+      body,
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Не удалось загрузить mp3');
     return data;
   }
 
@@ -1551,6 +1631,51 @@
 
     if (els.adminLoginBtn) els.adminLoginBtn.addEventListener('click', openLoginModal);
     if (els.adminLogoutBtn) els.adminLogoutBtn.addEventListener('click', logoutAdmin);
+    if (els.adminSoundRefresh) {
+      els.adminSoundRefresh.addEventListener('click', async () => {
+        try {
+          await adminLoadSounds();
+          showToast('Список звуков обновлён');
+        } catch (err) {
+          showToast(err.message || 'Ошибка обновления', true);
+        }
+      });
+    }
+    if (els.adminSoundApply) {
+      els.adminSoundApply.addEventListener('click', async () => {
+        const name = String(els.adminSoundSelect?.value || '');
+        if (!name) { showToast('Выберите звук из списка', true); return; }
+        els.adminSoundApply.disabled = true;
+        try {
+          const data = await adminSetSound(name);
+          if (els.soundMenu) els.soundMenu.open = false;
+          showToast('Звук установлен: ' + (name === 'default' ? 'Стандартный' : name));
+          if (data && data.current && els.adminSoundSelect) els.adminSoundSelect.value = String(data.current);
+        } catch (err) {
+          showToast(err.message || 'Ошибка установки звука', true);
+        } finally {
+          els.adminSoundApply.disabled = false;
+        }
+      });
+    }
+    if (els.adminSoundUpload) {
+      els.adminSoundUpload.addEventListener('click', async () => {
+        const file = els.adminSoundFile?.files && els.adminSoundFile.files[0];
+        if (!file) { showToast('Сначала выберите mp3-файл', true); return; }
+        els.adminSoundUpload.disabled = true;
+        try {
+          const data = await adminUploadSound(file);
+          if (els.adminSoundFile) els.adminSoundFile.value = '';
+          await adminLoadSounds();
+          if (data && data.name && els.adminSoundSelect) els.adminSoundSelect.value = String(data.name);
+          showToast('Файл загружен: ' + data.name);
+        } catch (err) {
+          showToast(err.message || 'Ошибка загрузки', true);
+        } finally {
+          els.adminSoundUpload.disabled = false;
+        }
+      });
+    }
     if (els.loginForm) els.loginForm.addEventListener('submit', submitLogin);
     if (els.loginModalClose) els.loginModalClose.addEventListener('click', closeLoginModal);
     if (els.loginCancelBtn) els.loginCancelBtn.addEventListener('click', closeLoginModal);

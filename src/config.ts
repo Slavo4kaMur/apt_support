@@ -65,12 +65,14 @@ export const config = {
   timezone: str('TIMEZONE', 'Europe/Moscow') || 'Europe/Moscow',
   dataDir,
   uploadDir: path.join(dataDir, 'uploads'),
+  soundsDir: path.join(root, 'sounds'),
   dbPath: path.join(dataDir, 'it-desk.db'),
 } as const;
 
 export function ensureDataDirs(): void {
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.mkdirSync(config.uploadDir, { recursive: true });
+  fs.mkdirSync(config.soundsDir, { recursive: true });
 }
 
 export function adminIdsFor(platform: Platform): readonly number[] {

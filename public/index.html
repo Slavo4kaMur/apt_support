@@ -46,6 +46,26 @@
         <button id="adminLoginBtn" class="text-btn admin-login-btn" type="button" title="Вход для администратора">Войти</button>
         <div id="adminBadge" class="admin-badge" hidden>
           <span id="adminBadgeName" class="admin-badge-name"></span>
+          <details id="soundMenu" class="admin-sound-menu">
+            <summary class="text-btn admin-sound-summary">Звук</summary>
+            <div class="admin-sound-popover">
+              <div class="admin-panel-title">Звук новой заявки</div>
+              <label class="field">
+                <span class="field-label">Файл из папки sounds</span>
+                <select id="adminSoundSelect" class="field-input admin-select"></select>
+              </label>
+              <div class="form-actions admin-sound-actions">
+                <button id="adminSoundRefresh" class="btn-secondary" type="button">Обновить</button>
+                <button id="adminSoundApply" class="btn-primary" type="button">Установить звук</button>
+              </div>
+              <label class="field">
+                <span class="field-label">Добавить mp3 в папку</span>
+                <input id="adminSoundFile" class="field-input" type="file" accept=".mp3,audio/mpeg">
+              </label>
+              <button id="adminSoundUpload" class="btn-secondary" type="button">Загрузить mp3</button>
+              <div id="adminSoundHint" class="field-hint"></div>
+            </div>
+          </details>
           <button id="adminLogoutBtn" class="text-btn admin-logout-btn" type="button">Выйти</button>
         </div>
       </div></div>

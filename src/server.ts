@@ -190,6 +190,40 @@ function adminInternalId(externalId: number): number {
   return store.getUserByExternal('max', externalId)?.user_id ?? store.resolveUser('max', externalId);
 }
 
+/* ── Звук новой заявки ───────────────────────────────────────────────── */
+
+const DEFAULT_SOUND = 'default';
+const SOUND_META_KEY = 'alert_sound';
+
+function isSoundFileName(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*\.mp3$/i.test(name);
+}
+
+function soundFilePath(name: string): string | null {
+  if (!isSoundFileName(name)) return null;
+  const filePath = path.join(config.soundsDir, name);
+  if (path.dirname(filePath) !== config.soundsDir) return null;
+  return filePath;
+}
+
+function listSoundNames(): string[] {
+  try {
+    return fs
+      .readdirSync(config.soundsDir)
+      .filter((name) => isSoundFileName(name))
+      .sort((a, b) => a.localeCompare(b, 'ru'));
+  } catch {
+    return [];
+  }
+}
+
+function currentSoundName(): string {
+  const saved = (store.getMeta(SOUND_META_KEY) ?? '').trim();
+  if (!saved || saved === DEFAULT_SOUND) return DEFAULT_SOUND;
+  const filePath = soundFilePath(saved);
+  return filePath && fs.existsSync(filePath) ? saved : DEFAULT_SOUND;
+}
+
 function registerCommon(app: express.Express): void {
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -211,6 +245,30 @@ function registerReadApi(app: express.Express): void {
   app.get('/api/summary', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(summaryDto());
+  });
+
+  app.get('/api/sounds', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const names = listSoundNames();
+    res.json({
+      current: currentSoundName(),
+      sounds: [
+        { id: DEFAULT_SOUND, name: 'Стандартный' },
+        ...names.map((name) => ({ id: name, name })),
+      ],
+    });
+  });
+
+  app.get('/api/sounds/audio', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const name = currentSoundName();
+    const filePath = name === DEFAULT_SOUND ? null : soundFilePath(name);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Используется стандартный звук' });
+      return;
+    }
+    res.type('audio/mpeg');
+    res.sendFile(filePath);
   });
 
   app.get('/api/tickets', (req, res) => {
@@ -315,6 +373,53 @@ function registerAdminApi(app: express.Express): void {
       .sort((a, b) => Number(b.known) - Number(a.known) || a.name.localeCompare(b.name, 'ru') || a.id - b.id);
     res.json({ assignees });
   });
+
+  app.post('/api/admin/sounds', requireWebAdmin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const name = String(req.body?.name ?? '').trim();
+    if (name !== DEFAULT_SOUND && !soundFilePath(name)) {
+      res.status(400).json({ error: 'Недопустимое имя файла. Разрешены латинские буквы, цифры и .mp3' });
+      return;
+    }
+    if (name !== DEFAULT_SOUND && !fs.existsSync(soundFilePath(name)!)) {
+      res.status(404).json({ error: 'Файл не найден. Нажмите «Обновить»' });
+      return;
+    }
+    store.setMeta(SOUND_META_KEY, name === DEFAULT_SOUND ? '' : name);
+    res.json({ ok: true, current: currentSoundName() });
+  });
+
+  app.post(
+    '/api/admin/sounds/upload',
+    requireWebAdmin,
+    express.raw({ type: () => true, limit: '12mb' }),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawName = String(req.query.name ?? req.headers['x-file-name'] ?? '');
+      let name = '';
+      try {
+        name = path.basename(decodeURIComponent(rawName));
+      } catch {
+        name = path.basename(rawName);
+      }
+      if (!isSoundFileName(name)) {
+        res.status(400).json({ error: 'Имя файла должно заканчиваться на .mp3 и содержать только латинские буквы, цифры, дефис или подчёркивание' });
+        return;
+      }
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ error: 'Пустой файл' });
+        return;
+      }
+      if (body.length > 12 * 1024 * 1024) {
+        res.status(413).json({ error: 'Файл слишком большой (максимум 12 МБ)' });
+        return;
+      }
+      fs.mkdirSync(config.soundsDir, { recursive: true });
+      fs.writeFileSync(soundFilePath(name)!, body);
+      res.json({ ok: true, name, current: currentSoundName() });
+    },
+  );
 
   app.post('/api/admin/tickets/:id/assign', requireWebAdmin, (req, res) => {
     const id = parseTicketId(req.params.id);
