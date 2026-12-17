@@ -1931,11 +1931,13 @@ body.festive .card {
 .admin-select{
   min-width: 260px;
   flex: 1 1 260px;
-  background: rgba(15, 23, 42, 0.72);
-  color: #e5eefb;
+  background: #0f172a;
+  color: #ffffff;
+  color-scheme: dark;
 }
 .admin-select option{
-  color: #0f172a;
+  color: #ffffff;
+  background-color: #0f172a;
 }
 .field-hint{
   margin-top: 6px;
