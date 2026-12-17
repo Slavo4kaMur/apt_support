@@ -20,7 +20,7 @@
   const state = {
     tickets: [],
     page: 0,
-    pageSize: 6,
+    pageSize: 12,
     signature: '',
     rotateMs: 12000,
     serverOffset: 0,
@@ -189,13 +189,14 @@
     const card = create('article', 'card status-' + ticket.status);
 
     const top = create('div', 'card-top');
-    const meta = create('div', 'meta');
-    meta.append(create('span', 'ticket-number', ticket.number || ('#' + ticket.id)));
-    meta.append(create('span', 'cabinet', 'Каб. ' + (ticket.cabinet || '—')));
-    top.append(meta);
+    top.append(create('span', 'ticket-number', ticket.number || ('#' + ticket.id)));
     top.append(create('span', 'badge ' + status.badge, status.label));
 
+    const body = create('div', 'card-body');
+    const cabinet = create('div', 'card-cabinet', (ticket.cabinet || '—'));
+    cabinet.title = ticket.cabinet || '';
     const problem = create('p', 'card-problem', ticket.problem || '');
+    body.append(cabinet, problem);
 
     const foot = create('div', 'card-foot');
     const elapsed = create('span', 'card-elapsed', '—');
@@ -204,14 +205,10 @@
     if (ticket.status === 'closed') elapsed.dataset.end = String(ticket.closedAt || ticket.updatedAt);
 
     const person = create('span', 'card-person');
-    if (ticket.assignee && ticket.assignee.name) {
-      person.textContent = ticket.assignee.name;
-    } else {
-      person.textContent = 'Не назначен';
-    }
+    person.textContent = (ticket.assignee && ticket.assignee.name) ? ticket.assignee.name : '';
 
     foot.append(elapsed, person);
-    card.append(top, problem, foot);
+    card.append(top, body, foot);
     return card;
   }
 
