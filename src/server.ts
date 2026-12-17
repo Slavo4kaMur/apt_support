@@ -262,7 +262,9 @@ function registerAdminApi(app: express.Express): void {
       res.json({ authenticated: false, loginEnabled: Boolean(config.webAdmin.password) });
       return;
     }
-    res.json({ authenticated: true, loginEnabled: Boolean(config.webAdmin.password), user: { id: session.uid, name: session.name } });
+    const user = store.getUser(session.uid);
+    const name = (user?.name || session.name || '').trim() || 'Администратор';
+    res.json({ authenticated: true, loginEnabled: Boolean(config.webAdmin.password), user: { id: session.uid, name } });
   });
 
   app.post('/api/admin/login', (req, res) => {
@@ -282,7 +284,7 @@ function registerAdminApi(app: express.Express): void {
       return;
     }
     const user = store.getUser(maxId);
-    const name = user?.name || `Админ ${maxId}`;
+    const name = (user?.name || '').trim() || 'Администратор';
     setSessionCookie(res, makeSession(maxId, name));
     res.json({ ok: true, user: { id: maxId, name } });
   });
@@ -290,6 +292,45 @@ function registerAdminApi(app: express.Express): void {
   app.post('/api/admin/logout', (_req, res) => {
     setSessionCookie(res, null);
     res.json({ ok: true });
+  });
+
+  app.get('/api/admin/assignees', requireWebAdmin, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ids = [...config.max.adminIds];
+    const users = store.listUsersByIds(ids);
+    const byId = new Map(users.map((u) => [u.user_id, u]));
+    const assignees = ids
+      .map((id) => {
+        const u = byId.get(id);
+        const name = (u?.name || '').trim() || 'Администратор';
+        return { id, name };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id);
+    res.json({ assignees });
+  });
+
+  app.post('/api/admin/tickets/:id/assign', requireWebAdmin, (req, res) => {
+    const id = parseTicketId(req.params.id);
+    if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
+    const assigneeId = Number.parseInt(String(req.body?.assigneeId ?? ''), 10);
+    if (!Number.isSafeInteger(assigneeId) || assigneeId <= 0) {
+      res.status(400).json({ error: 'Выберите исполнителя' });
+      return;
+    }
+    if (!isAdmin('max', assigneeId)) {
+      res.status(400).json({ error: 'Можно назначить только администратора MAX' });
+      return;
+    }
+    const ticket = store.getTicket(id);
+    if (!ticket) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    if (ticket.status === 'closed') { res.status(409).json({ error: 'Нельзя назначить исполнителя на закрытую заявку' }); return; }
+
+    const assigneeUser = store.getUser(assigneeId);
+    const assigneeName = (assigneeUser?.name || '').trim() || 'Администратор';
+    const session = (req as any).webAdmin as SessionPayload;
+    const updated = store.assignTicket(id, assigneeId, assigneeName, session.uid, session.name);
+    if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
+    res.json({ ok: true, assignee: { id: assigneeId, name: assigneeName }, status: updated.status });
   });
 
   app.patch('/api/admin/tickets/:id', requireWebAdmin, (req, res) => {

@@ -1922,3 +1922,26 @@ body.festive .card {
   .admin-badge-name { max-width: 110px; }
   .topbar-right { flex-wrap: wrap; justify-content: flex-end; }
 }
+
+
+/* admin assignee */
+.admin-assign-row{
+  align-items: stretch;
+}
+.admin-select{
+  min-width: 260px;
+  flex: 1 1 260px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #e5eefb;
+}
+.admin-select option{
+  color: #0f172a;
+}
+.field-hint{
+  margin-top: 6px;
+  font-size: 12px;
+  color: #93a4bd;
+}
+.admin-assign-row .btn-secondary{
+  white-space: nowrap;
+}

@@ -263,6 +263,51 @@ export function updateTicketFields(id: number, fields: { cabinet?: string; probl
   return getTicket(id);
 }
 
+export function listUsersByIds(ids: number[]): UserRow[] {
+  const unique = [...new Set(ids.filter((n) => Number.isSafeInteger(n) && n > 0))];
+  if (unique.length === 0) return [];
+  const placeholders = unique.map(() => '?').join(',');
+  return db()
+    .prepare(`SELECT * FROM users WHERE id IN (${placeholders}) ORDER BY name COLLATE NOCASE, id`)
+    .all(...unique) as unknown as UserRow[];
+}
+
+export function assignTicket(
+  id: number,
+  assigneeId: number,
+  assigneeName: string,
+  actorId: number,
+  actorName: string,
+): TicketRow | null {
+  const ticket = getTicket(id);
+  if (!ticket || ticket.status === 'closed') return null;
+  const now = Date.now();
+  tx(() => {
+    db()
+      .prepare(
+        `UPDATE tickets
+         SET assignee_id = ?,
+             assignee_name = ?,
+             status = CASE WHEN status = 'new' THEN 'in_progress' ELSE status END,
+             taken_at = CASE WHEN taken_at IS NULL THEN ? ELSE taken_at END,
+             updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(assigneeId, assigneeName, now, now, id);
+    addEvent(id, 'taken', actorId, actorName, `Назначен исполнитель: ${assigneeName}`);
+    addCommentInternal(
+      id,
+      actorId,
+      actorName,
+      'system',
+      'status',
+      `${actorName} назначил(а) исполнителя: ${assigneeName}`,
+      [],
+    );
+  });
+  return getTicket(id);
+}
+
 export function adminSetTicketStatus(
   id: number,
   status: TicketStatus,

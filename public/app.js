@@ -915,7 +915,7 @@
     const logged = Boolean(state.admin);
     if (els.adminLoginBtn) els.adminLoginBtn.hidden = logged;
     if (els.adminBadge) els.adminBadge.hidden = !logged;
-    if (els.adminBadgeName) els.adminBadgeName.textContent = logged ? (state.admin.name + ' (ID ' + state.admin.id + ')') : '';
+    if (els.adminBadgeName) els.adminBadgeName.textContent = logged ? String(state.admin.name || 'Администратор') : '';
   }
 
   async function loadAdmin() {
@@ -1037,6 +1037,25 @@
     return data;
   }
 
+  async function adminFetchAssignees() {
+    const r = await fetch('/api/admin/assignees', { cache: 'no-store', credentials: 'same-origin' });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Не удалось загрузить список администраторов');
+    return Array.isArray(data.assignees) ? data.assignees : [];
+  }
+
+  async function adminAssignTicket(id, assigneeId) {
+    const r = await fetch('/api/admin/tickets/' + id + '/assign', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assigneeId }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Ошибка назначения исполнителя');
+    return data;
+  }
+
   function buildAdminPanel(ticket) {
     const wrap = create('div', 'admin-panel');
     wrap.append(create('div', 'admin-panel-title', 'Режим администратора'));
@@ -1068,6 +1087,81 @@
       statusRow.append(btn);
     });
     wrap.append(statusRow);
+
+    wrap.append(create('div', 'admin-divider'));
+
+    // assignee
+    const assigneeLabel = create('label', 'field');
+    assigneeLabel.append(create('span', 'field-label', 'Исполнитель'));
+    const assigneeRow = create('div', 'admin-actions-row admin-assign-row');
+    const assigneeSelect = create('select', 'field-input admin-select');
+    const loadingOpt = create('option', '', 'Загрузка списка...');
+    loadingOpt.value = '';
+    assigneeSelect.append(loadingOpt);
+    assigneeSelect.disabled = true;
+    const assignBtn = create('button', 'btn-secondary', 'Назначить');
+    assignBtn.type = 'button';
+    assignBtn.disabled = ticket.status === 'closed';
+    assigneeRow.append(assigneeSelect, assignBtn);
+    assigneeLabel.append(assigneeRow);
+    const assigneeHint = create('div', 'field-hint', 'Показываются администраторы MAX по имени из MAX.');
+    wrap.append(assigneeLabel, assigneeHint);
+
+    (async () => {
+      try {
+        const list = await adminFetchAssignees();
+        assigneeSelect.replaceChildren();
+        const placeholder = create('option', '', 'Выберите исполнителя...');
+        placeholder.value = '';
+        assigneeSelect.append(placeholder);
+        list.forEach((a) => {
+          const opt = create('option', '', a.name || ('ID ' + a.id));
+          opt.value = String(a.id);
+          assigneeSelect.append(opt);
+        });
+        if (ticket.assignee && ticket.assignee.id) {
+          const current = String(ticket.assignee.id);
+          const exists = Array.from(assigneeSelect.options).some((o) => o.value === current);
+          if (!exists) {
+            const opt = create('option', '', ticket.assignee.name || ('ID ' + ticket.assignee.id));
+            opt.value = current;
+            assigneeSelect.append(opt);
+          }
+          assigneeSelect.value = current;
+        }
+        assigneeSelect.disabled = list.length === 0 || ticket.status === 'closed';
+        assignBtn.disabled = ticket.status === 'closed' || list.length === 0;
+        if (list.length === 0) {
+          assigneeHint.textContent = 'Список пуст: админы MAX должны хотя бы раз написать боту, чтобы имя появилось в базе.';
+        }
+      } catch (err) {
+        assigneeSelect.replaceChildren();
+        const opt = create('option', '', 'Не удалось загрузить список');
+        opt.value = '';
+        assigneeSelect.append(opt);
+        assigneeSelect.disabled = true;
+        assignBtn.disabled = true;
+        assigneeHint.textContent = err.message || 'Ошибка загрузки списка администраторов.';
+      }
+    })();
+
+    assignBtn.addEventListener('click', async () => {
+      const assigneeId = Number(assigneeSelect.value);
+      if (!Number.isSafeInteger(assigneeId) || assigneeId <= 0) {
+        showToast('Выберите исполнителя из списка', true);
+        return;
+      }
+      assignBtn.disabled = true;
+      try {
+        await adminAssignTicket(ticket.id, assigneeId);
+        showToast('Исполнитель назначен');
+        await refreshAll();
+        if (state.modalOpen && state.modalId === ticket.id) await openDetail(ticket.id);
+      } catch (err) {
+        showToast(err.message || 'Ошибка назначения', true);
+        assignBtn.disabled = false;
+      }
+    });
 
     wrap.append(create('div', 'admin-divider'));
 
