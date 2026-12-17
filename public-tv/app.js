@@ -20,7 +20,7 @@
   const state = {
     tickets: [],
     page: 0,
-    pageSize: 12,
+    pageSize: 9,
     signature: '',
     rotateMs: 12000,
     serverOffset: 0,

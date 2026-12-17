@@ -1,4 +1,4 @@
-/* TV board: dense grid, huge cabinet number */
+/* TV board: 9 huge cards */
 :root{
   --bg:#07101d;
   --line:rgba(255,255,255,.10);
@@ -29,15 +29,15 @@ body{
   flex:1;
   min-height:0;
   display:grid;
-  grid-template-columns:repeat(4, minmax(0,1fr));
+  grid-template-columns:repeat(3, minmax(0,1fr));
   grid-template-rows:repeat(3, minmax(0,1fr));
-  gap:10px;
+  gap:12px;
 }
 .card{
   background:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.025));
   border:1px solid var(--line);
-  border-radius:14px;
-  padding:10px 12px;
+  border-radius:16px;
+  padding:12px 16px;
   min-width:0;
   min-height:0;
   display:flex;
@@ -45,9 +45,9 @@ body{
   gap:6px;
   overflow:hidden;
 }
-.card.status-new{border-left:7px solid var(--new)}
-.card.status-in_progress{border-left:7px solid var(--progress)}
-.card.status-closed{border-left:7px solid var(--closed)}
+.card.status-new{border-left:8px solid var(--new)}
+.card.status-in_progress{border-left:8px solid var(--progress)}
+.card.status-closed{border-left:8px solid var(--closed)}
 
 .card-top{
   display:flex;
@@ -57,7 +57,7 @@ body{
   min-width:0;
 }
 .ticket-number{
-  font-size:18px;
+  font-size:20px;
   font-weight:800;
   line-height:1;
   color:#9fb4d1;
@@ -67,9 +67,9 @@ body{
   display:inline-flex;
   align-items:center;
   justify-content:center;
-  padding:5px 10px;
+  padding:6px 12px;
   border-radius:10px;
-  font-size:14px;
+  font-size:16px;
   font-weight:800;
   white-space:nowrap;
   border:1px solid transparent;
@@ -84,14 +84,14 @@ body{
   min-height:0;
   display:flex;
   flex-direction:column;
-  gap:6px;
+  gap:8px;
   overflow:hidden;
 }
 .card-cabinet{
-  font-size:56px;
+  font-size:84px;
   font-weight:900;
-  line-height:.95;
-  letter-spacing:-.02em;
+  line-height:.92;
+  letter-spacing:-.03em;
   color:#ffffff;
   white-space:nowrap;
   overflow:hidden;
@@ -99,14 +99,14 @@ body{
 }
 .card-problem{
   margin:0;
-  font-size:20px;
-  line-height:1.2;
+  font-size:32px;
+  line-height:1.15;
   font-weight:600;
   color:#d8e6f8;
   overflow:hidden;
   display:-webkit-box;
   -webkit-box-orient:vertical;
-  -webkit-line-clamp:2;
+  -webkit-line-clamp:3;
   white-space:pre-line;
   word-break:break-word;
 }
@@ -116,7 +116,7 @@ body{
   align-items:center;
   justify-content:space-between;
   gap:10px;
-  font-size:15px;
+  font-size:18px;
   color:var(--muted);
   min-width:0;
 }
@@ -189,18 +189,19 @@ body{
 .pager.is-single .progress-bar{transform:scaleX(0) !important}
 
 @media (max-width: 1500px){
-  .card-cabinet{font-size:46px}
-  .card-problem{font-size:18px}
+  .card-cabinet{font-size:72px}
+  .card-problem{font-size:28px}
 }
 @media (max-width: 1200px){
-  .board{grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-rows:repeat(4, minmax(0,1fr));}
-  .card-cabinet{font-size:44px}
+  .card-cabinet{font-size:62px}
+  .card-problem{font-size:24px; -webkit-line-clamp:2}
 }
 @media (max-width: 900px){
   body{overflow:auto}
   .layout{height:auto; min-height:100%}
-  .board{grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:none; grid-auto-rows:minmax(160px, auto)}
-  .card-cabinet{font-size:40px}
+  .board{grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:none; grid-auto-rows:minmax(180px, auto)}
+  .card-cabinet{font-size:54px}
+  .card-problem{font-size:22px}
 }
 
 
