@@ -95,21 +95,16 @@
 
   async function playSelectedSound(context) {
     try {
-      const r = await fetch('/api/sounds/audio', { cache: 'no-store', credentials: 'same-origin' });
-      if (r.status === 404) {
+      const r = await fetch('/api/sounds', { cache: 'no-store', credentials: 'same-origin' });
+      const info = await r.json().catch(() => ({}));
+      const name = String(info.current || 'default');
+      if (!r.ok || name === 'default' || name === '') {
         playDefaultNotes(context);
         return;
       }
-      if (!r.ok) return;
-      const data = await r.arrayBuffer();
-      const decoded = await context.decodeAudioData(data);
-      const source = context.createBufferSource();
-      const gain = context.createGain();
-      source.buffer = decoded;
-      gain.gain.value = 0.9;
-      source.connect(gain);
-      gain.connect(context.destination);
-      source.start();
+      const audio = new Audio('/api/sounds/audio?t=' + Date.now());
+      audio.volume = 0.9;
+      await audio.play();
     } catch {
       playDefaultNotes(context);
     }
