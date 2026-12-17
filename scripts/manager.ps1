@@ -217,7 +217,7 @@ function Install-UpdateFromGitHub([string]$Repo, [string]$Branch, [string]$Token
     $rootDir = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
     if ($null -eq $rootDir) { throw 'Не удалось распаковать архив обновления.' }
 
-    $excludeNames = @('.env', 'data', 'node_modules', '.git', 'update-state.json', 'logs')
+    $excludeNames = @('.env', 'data', 'sounds', 'node_modules', '.git', 'update-state.json', 'logs')
     $items = Get-ChildItem -LiteralPath $rootDir.FullName -Force
     foreach ($item in $items) {
         if ($excludeNames -contains $item.Name) { continue }
