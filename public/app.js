@@ -1115,15 +1115,16 @@
         placeholder.value = '';
         assigneeSelect.append(placeholder);
         list.forEach((a) => {
-          const opt = create('option', '', a.name || ('ID ' + a.id));
+          const label = a.known === false ? ('ID ' + a.id + ' (имя появится после сообщения боту)') : (a.name || ('ID ' + a.id));
+          const opt = create('option', '', label);
           opt.value = String(a.id);
           assigneeSelect.append(opt);
         });
         if (ticket.assignee && ticket.assignee.id) {
-          const current = String(ticket.assignee.id);
+          const current = String(ticket.assignee.maxId || ticket.assignee.id);
           const exists = Array.from(assigneeSelect.options).some((o) => o.value === current);
           if (!exists) {
-            const opt = create('option', '', ticket.assignee.name || ('ID ' + ticket.assignee.id));
+            const opt = create('option', '', ticket.assignee.name || ('ID ' + current));
             opt.value = current;
             assigneeSelect.append(opt);
           }
@@ -1132,7 +1133,9 @@
         assigneeSelect.disabled = list.length === 0 || ticket.status === 'closed';
         assignBtn.disabled = ticket.status === 'closed' || list.length === 0;
         if (list.length === 0) {
-          assigneeHint.textContent = 'Список пуст: админы MAX должны хотя бы раз написать боту, чтобы имя появилось в базе.';
+          assigneeHint.textContent = 'Список пуст: проверьте MAX_ADMIN_IDS в .env и перезапустите приложение.';
+        } else if (list.some((a) => a.known === false)) {
+          assigneeHint.textContent = 'Админы, которые ещё не писали боту, показаны по ID — имя появится после первого сообщения в MAX.';
         }
       } catch (err) {
         assigneeSelect.replaceChildren();

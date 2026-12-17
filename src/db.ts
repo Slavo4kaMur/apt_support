@@ -187,6 +187,17 @@ export function getUser(userId: number): UserRow | null {
   return (db().prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as UserRow | undefined) ?? null;
 }
 
+// Внешние ID MAX/Telegram не совпадают с внутренним user_id в users.
+export function getUserByExternal(platform: Platform, externalId: number | string): UserRow | null {
+  return (db()
+    .prepare(
+      `SELECT u.* FROM identities i
+       JOIN users u ON u.user_id = i.user_id
+       WHERE i.platform = ? AND i.external_id = ?`,
+    )
+    .get(platform, String(externalId)) as UserRow | undefined) ?? null;
+}
+
 export function getIdentity(userId: number): IdentityRow | null {
   return (db().prepare('SELECT * FROM identities WHERE user_id = ?').get(userId) as IdentityRow | undefined) ?? null;
 }
@@ -263,13 +274,24 @@ export function updateTicketFields(id: number, fields: { cabinet?: string; probl
   return getTicket(id);
 }
 
-export function listUsersByIds(ids: number[]): UserRow[] {
-  const unique = [...new Set(ids.filter((n) => Number.isSafeInteger(n) && n > 0))];
-  if (unique.length === 0) return [];
+export function listUsersByExternalIds(platform: Platform, externalIds: number[]): Map<string, UserRow> {
+  const unique = [...new Set(externalIds.map(String))];
+  if (unique.length === 0) return new Map();
   const placeholders = unique.map(() => '?').join(',');
-  return db()
-    .prepare(`SELECT * FROM users WHERE id IN (${placeholders}) ORDER BY name COLLATE NOCASE, id`)
-    .all(...unique) as unknown as UserRow[];
+  const rows = db()
+    .prepare(
+      `SELECT i.external_id AS external_id, u.*
+       FROM identities i
+       JOIN users u ON u.user_id = i.user_id
+       WHERE i.platform = ? AND i.external_id IN (${placeholders})`,
+    )
+    .all(platform, ...unique) as unknown as Array<UserRow & { external_id: string }>;
+  const result = new Map<string, UserRow>();
+  for (const row of rows) {
+    const { external_id, ...user } = row;
+    result.set(external_id, user);
+  }
+  return result;
 }
 
 export function assignTicket(

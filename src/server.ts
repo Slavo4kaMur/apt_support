@@ -137,7 +137,11 @@ function ticketDto(ticket: TicketListItem) {
     statusColor: STATUS_META[ticket.status].color,
     author: { id: ticket.user_id, name: ticket.user_name },
     assignee: ticket.assignee_id
-      ? { id: ticket.assignee_id, name: ticket.assignee_name ?? 'IT-отдел' }
+      ? {
+          id: ticket.assignee_id,
+          name: ticket.assignee_name ?? 'IT-отдел',
+          maxId: store.getIdentity(ticket.assignee_id)?.external_id ?? null,
+        }
       : null,
     createdAt: ticket.created_at,
     updatedAt: ticket.updated_at,
@@ -174,6 +178,16 @@ function parseTicketId(raw: unknown): number | null {
 
 function cleanText(value: unknown, maxLen: number): string {
   return String(value ?? '').trim().slice(0, maxLen);
+}
+
+// Посещения в веб-панели авторизуются по MAX ID, а в БД заявки хранят внутренний user_id.
+function adminName(externalId: number): string {
+  const user = store.getUserByExternal('max', externalId);
+  return (user?.name || '').trim() || `ID ${externalId}`;
+}
+
+function adminInternalId(externalId: number): number {
+  return store.getUserByExternal('max', externalId)?.user_id ?? store.resolveUser('max', externalId);
 }
 
 function registerCommon(app: express.Express): void {
@@ -262,8 +276,7 @@ function registerAdminApi(app: express.Express): void {
       res.json({ authenticated: false, loginEnabled: Boolean(config.webAdmin.password) });
       return;
     }
-    const user = store.getUser(session.uid);
-    const name = (user?.name || session.name || '').trim() || 'Администратор';
+    const name = adminName(session.uid);
     res.json({ authenticated: true, loginEnabled: Boolean(config.webAdmin.password), user: { id: session.uid, name } });
   });
 
@@ -283,8 +296,7 @@ function registerAdminApi(app: express.Express): void {
       res.status(401).json({ error: 'Неверный ID или пароль' });
       return;
     }
-    const user = store.getUser(maxId);
-    const name = (user?.name || '').trim() || 'Администратор';
+    const name = adminName(maxId);
     setSessionCookie(res, makeSession(maxId, name));
     res.json({ ok: true, user: { id: maxId, name } });
   });
@@ -297,15 +309,10 @@ function registerAdminApi(app: express.Express): void {
   app.get('/api/admin/assignees', requireWebAdmin, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const ids = [...config.max.adminIds];
-    const users = store.listUsersByIds(ids);
-    const byId = new Map(users.map((u) => [u.user_id, u]));
+    const users = store.listUsersByExternalIds('max', ids);
     const assignees = ids
-      .map((id) => {
-        const u = byId.get(id);
-        const name = (u?.name || '').trim() || 'Администратор';
-        return { id, name };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id);
+      .map((id) => ({ id, name: adminName(id), known: users.has(String(id)) }))
+      .sort((a, b) => Number(b.known) - Number(a.known) || a.name.localeCompare(b.name, 'ru') || a.id - b.id);
     res.json({ assignees });
   });
 
@@ -325,10 +332,11 @@ function registerAdminApi(app: express.Express): void {
     if (!ticket) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     if (ticket.status === 'closed') { res.status(409).json({ error: 'Нельзя назначить исполнителя на закрытую заявку' }); return; }
 
-    const assigneeUser = store.getUser(assigneeId);
-    const assigneeName = (assigneeUser?.name || '').trim() || 'Администратор';
+    const assigneeName = adminName(assigneeId);
     const session = (req as any).webAdmin as SessionPayload;
-    const updated = store.assignTicket(id, assigneeId, assigneeName, session.uid, session.name);
+    const actorId = adminInternalId(session.uid);
+    const actorName = adminName(session.uid);
+    const updated = store.assignTicket(id, adminInternalId(assigneeId), assigneeName, actorId, actorName);
     if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     res.json({ ok: true, assignee: { id: assigneeId, name: assigneeName }, status: updated.status });
   });
@@ -343,7 +351,7 @@ function registerAdminApi(app: express.Express): void {
     const updated = store.updateTicketFields(id, { cabinet, problem });
     if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     const session = (req as any).webAdmin as SessionPayload;
-    store.addEvent(id, 'updated', session.uid, session.name, 'Заявка отредактирована в веб-панели');
+    store.addEvent(id, 'updated', adminInternalId(session.uid), adminName(session.uid), 'Заявка отредактирована в веб-панели');
     res.json({ ok: true, ticket: { id: updated.id, cabinet: updated.cabinet, problem: updated.problem } });
   });
 
@@ -356,7 +364,7 @@ function registerAdminApi(app: express.Express): void {
       return;
     }
     const session = (req as any).webAdmin as SessionPayload;
-    const updated = store.adminSetTicketStatus(id, status, session.uid, session.name);
+    const updated = store.adminSetTicketStatus(id, status, adminInternalId(session.uid), adminName(session.uid));
     if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     res.json({ ok: true, status: updated.status });
   });
@@ -369,16 +377,18 @@ function registerAdminApi(app: express.Express): void {
     const ticket = store.getTicket(id);
     if (!ticket) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     const session = (req as any).webAdmin as SessionPayload;
+    const actorId = adminInternalId(session.uid);
+    const actorName = adminName(session.uid);
     const comment = store.addComment({
       ticketId: id,
-      authorId: session.uid,
-      authorName: session.name,
+      authorId: actorId,
+      authorName: actorName,
       role: 'admin',
       kind: 'message',
       text,
       photos: [],
     });
-    store.addEvent(id, 'commented', session.uid, session.name, 'Комментарий из веб-панели');
+    store.addEvent(id, 'commented', actorId, actorName, 'Комментарий из веб-панели');
     res.json({ ok: true, comment: { id: comment.id } });
   });
 
