@@ -88,7 +88,7 @@ body{
   overflow:hidden;
 }
 .card-cabinet{
-  font-size:84px;
+  font-size:92px;
   font-weight:900;
   line-height:.92;
   letter-spacing:-.03em;
@@ -99,7 +99,7 @@ body{
 }
 .card-problem{
   margin:0;
-  font-size:32px;
+  font-size:40px;
   line-height:1.15;
   font-weight:600;
   color:#d8e6f8;
@@ -189,17 +189,17 @@ body{
 .pager.is-single .progress-bar{transform:scaleX(0) !important}
 
 @media (max-width: 1500px){
-  .card-cabinet{font-size:72px}
-  .card-problem{font-size:28px}
+  .card-cabinet{font-size:78px}
+  .card-problem{font-size:34px}
 }
 @media (max-width: 1200px){
-  .card-cabinet{font-size:62px}
-  .card-problem{font-size:24px; -webkit-line-clamp:2}
+  .card-cabinet{font-size:66px}
+  .card-problem{font-size:28px; -webkit-line-clamp:2}
 }
 @media (max-width: 900px){
   body{overflow:auto}
   .layout{height:auto; min-height:100%}
   .board{grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:none; grid-auto-rows:minmax(180px, auto)}
-  .card-cabinet{font-size:54px}
-  .card-problem{font-size:22px}
+  .card-cabinet{font-size:58px}
+  .card-problem{font-size:26px}
 }
