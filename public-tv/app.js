@@ -184,6 +184,16 @@
     updateTimers();
   }
 
+  function displayCabinet(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/^\[(.+?)\]\s*(.*)$/);
+    if (!m) return s || '—';
+    const building = m[1].toLowerCase();
+    const cab = (m[2] || '').trim() || '—';
+    if (building.includes('лаборатор') || building.includes('новый')) return cab + ' ЛК';
+    return cab;
+  }
+
   function createCard(ticket) {
     const status = STATUS[ticket.status] || STATUS.new;
     const card = create('article', 'card status-' + ticket.status);
@@ -193,7 +203,7 @@
     top.append(create('span', 'badge ' + status.badge, status.label));
 
     const body = create('div', 'card-body');
-    const cabinet = create('div', 'card-cabinet', (ticket.cabinet || '—'));
+    const cabinet = create('div', 'card-cabinet', displayCabinet(ticket.cabinet));
     cabinet.title = ticket.cabinet || '';
     const problem = create('p', 'card-problem', ticket.problem || '');
     body.append(cabinet, problem);
