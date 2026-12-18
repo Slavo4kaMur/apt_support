@@ -703,6 +703,16 @@
     if (!state.rotateStartedAt) resetRotation();
   }
 
+
+  function displayCabinet(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/^\[(.+?)\]\s*(.*)$/);
+    if (!m) return s || '—';
+    const building = m[1].toLowerCase();
+    const cab = (m[2] || '').trim() || '—';
+    if (building.includes('лаборатор') || building.includes('новый')) return cab + ' ЛК';
+    return cab;
+  }
   function createCard(ticket) {
     const card = create('article', `card status-${ticket.status}`);
     card.tabIndex = 0;
@@ -727,7 +737,7 @@
 
     const cabinet = create('div', 'card-cabinet');
     cabinet.append(create('span', 'cabinet-label', 'Каб.'));
-    cabinet.append(create('span', 'cabinet-value', ticket.cabinet));
+    cabinet.append(create('span', 'cabinet-value', displayCabinet(ticket.cabinet)));
 
     const problem = create('p', 'card-problem', ticket.problem);
     problem.title = ticket.problem;
