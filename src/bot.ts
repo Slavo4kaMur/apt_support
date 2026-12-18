@@ -18,11 +18,13 @@ import {
   adminPanelKeyboard,
   adminTicketKeyboard,
   afterCreateKeyboard,
+  assignTicketKeyboard,
   backToTicketKeyboard,
   buildingKeyboard,
   cancelKeyboard,
   closeConfirmKeyboard,
   closeReasonKeyboard,
+  deleteConfirmKeyboard,
   editTicketKeyboard,
   mainMenuKeyboard,
   myTicketsKeyboard,
@@ -37,9 +39,11 @@ import {
   askCabinetText,
   askContactText,
   askProblemText,
+  assignmentNotificationText,
   closeReasonHint,
   closedNotificationText,
   commentNotificationText,
+  deleteConfirmText,
   helpText,
   myTicketsText,
   newTicketAdminText,
@@ -839,6 +843,133 @@ export class ItDeskBot {
         reopened.user_id,
         reopenNotificationText(reopened),
         this.openTicketKeyboard(reopened.id),
+      );
+      return;
+    }
+
+    if (action === 'aassign') {
+      if (!ctx.isAdmin) return;
+      const ticketId = parseId(first);
+      if (!ticketId) return;
+      const ticket = store.getTicket(ticketId);
+      if (!ticket) {
+        await this.reply(ctx, 'Заявка не найдена.');
+        return;
+      }
+      if (ticket.status === 'closed') {
+        await this.reply(ctx, 'На закрытую заявку нельзя назначить исполнителя. Сначала верните её в работу.');
+        return;
+      }
+      const known = store.listUsersByExternalIds('max', [...adminIdsFor('max')]);
+      const assignees = [...adminIdsFor('max')]
+        .map((id) => {
+          const user = known.get(String(id));
+          return { id, name: user?.name?.trim() || `ID ${id}`, known: Boolean(user) };
+        })
+        .sort((a, b) => Number(b.known) - Number(a.known) || a.name.localeCompare(b.name, 'ru') || a.id - b.id);
+      if (assignees.length === 0) {
+        await this.reply(ctx, 'Список администраторов пуст. Проверьте MAX_ADMIN_IDS в .env.');
+        return;
+      }
+      await this.reply(
+        ctx,
+        `👤 Кому назначить заявку ${ticketNumber(ticket.id)}?\n\nИмена берутся из MAX — админ, который ещё не писал боту, показан по ID.`,
+        assignTicketKeyboard(ticket.id, assignees),
+      );
+      return;
+    }
+
+    if (action === 'aassignto') {
+      if (!ctx.isAdmin) return;
+      const ticketId = parseId(first);
+      const assigneeId = parseId(second);
+      if (!ticketId || !assigneeId) return;
+      if (!isConfiguredAdmin('max', assigneeId)) {
+        await this.reply(ctx, '⛔ Исполнителя нет в списке администраторов MAX.');
+        return;
+      }
+      const ticket = store.getTicket(ticketId);
+      if (!ticket) {
+        await this.reply(ctx, 'Заявка не найдена.');
+        return;
+      }
+      if (ticket.status === 'closed') {
+        await this.reply(ctx, 'Заявка уже закрыта.');
+        return;
+      }
+      const assigneeName = store.getUserByExternal('max', assigneeId)?.name?.trim() || `ID ${assigneeId}`;
+      const wasNew = ticket.status === 'new';
+      const updated = store.assignTicket(
+        ticket.id,
+        store.resolveUser('max', assigneeId),
+        assigneeName,
+        ctx.userId,
+        ctx.name,
+      );
+      store.clearState(ctx.userId);
+      if (!updated) {
+        await this.reply(ctx, 'Не удалось назначить исполнителя.');
+        return;
+      }
+      await this.reply(ctx, `✅ Исполнитель заявки ${ticketNumber(updated.id)}: ${assigneeName}.`);
+      await this.showTicket(ctx, updated.id, 'admin');
+      await this.sendToUser(
+        updated.user_id,
+        wasNew
+          ? takenNotificationText(updated, assigneeName)
+          : assignmentNotificationText(updated, assigneeName, ctx.name),
+        this.openTicketKeyboard(updated.id),
+      );
+      if (ctx.platform !== 'max' || ctx.externalId !== assigneeId) {
+        await this.sendToUser(
+          store.resolveUser('max', assigneeId),
+          assignmentNotificationText(updated, assigneeName, ctx.name),
+          this.openTicketKeyboard(updated.id, true),
+        );
+      }
+      return;
+    }
+
+    if (action === 'adel') {
+      if (!ctx.isAdmin) return;
+      const ticketId = parseId(first);
+      if (!ticketId) return;
+      const ticket = store.getTicket(ticketId);
+      if (!ticket) {
+        await this.reply(ctx, 'Заявка не найдена.');
+        return;
+      }
+      await this.reply(ctx, deleteConfirmText(ticket), deleteConfirmKeyboard(ticket.id));
+      return;
+    }
+
+    if (action === 'adel!') {
+      if (!ctx.isAdmin) return;
+      const ticketId = parseId(first);
+      if (!ticketId) return;
+      const ticket = store.getTicket(ticketId);
+      if (!ticket) {
+        await this.reply(ctx, 'Заявка уже удалена.');
+        return;
+      }
+      const removed = store.deleteTicket(ticket.id);
+      store.clearState(ctx.userId);
+      if (!removed) {
+        await this.reply(ctx, 'Не удалось удалить заявку.');
+        return;
+      }
+      await this.reply(ctx, `🗑 Заявка ${ticketNumber(ticket.id)} удалена.`, mainMenuKeyboard(ctx.isAdmin));
+      await this.sendToUser(
+        ticket.user_id,
+        `🗑 Заявка ${ticketNumber(ticket.id)} удалена администратором ${ctx.name}.\n\nЕсли проблема осталась, создайте новую заявку.`,
+        mainMenuKeyboard(false),
+      );
+      await this.notifyAudience(
+        ticket,
+        `🗑 Администратор ${ctx.name} удалил(а) заявку ${ticketNumber(ticket.id)}\n\n🏢 Кабинет: ${ticket.cabinet}\n👤 ${ticket.user_name}`,
+        undefined,
+        [],
+        ctx.userId,
       );
       return;
     }

@@ -97,9 +97,13 @@
     adminSoundSelect: $('adminSoundSelect'),
     adminSoundRefresh: $('adminSoundRefresh'),
     adminSoundApply: $('adminSoundApply'),
+    adminSoundHint: $('adminSoundHint'),
+    adminCloseSoundSelect: $('adminCloseSoundSelect'),
+    adminCloseSoundRefresh: $('adminCloseSoundRefresh'),
+    adminCloseSoundApply: $('adminCloseSoundApply'),
+    adminCloseSoundHint: $('adminCloseSoundHint'),
     adminSoundFile: $('adminSoundFile'),
     adminSoundUpload: $('adminSoundUpload'),
-    adminSoundHint: $('adminSoundHint'),
     loginModal: $('loginModal'),
     loginModalClose: $('loginModalClose'),
     loginForm: $('loginForm'),
@@ -129,6 +133,7 @@
     festive: false,
     soundEnabled: true,
     knownTicketIds: null,
+    lastEventId: null,
     audioContext: null,
     audioUnlocked: false,
     serverOffset: 0,
@@ -407,12 +412,17 @@
     }
   }
 
-  function playDefaultNotes(context) {
+  function playDefaultNotes(context, kind = 'new') {
     const now = context.currentTime;
-    const notes = [
-      { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
-      { freq: 1174.66, at: 0.14, duration: 0.34, volume: 0.11 },
-    ];
+    const notes = kind === 'close'
+      ? [
+          { freq: 659.25, at: 0, duration: 0.22, volume: 0.12 },
+          { freq: 523.25, at: 0.16, duration: 0.36, volume: 0.1 },
+        ]
+      : [
+          { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
+          { freq: 1174.66, at: 0.14, duration: 0.34, volume: 0.11 },
+        ];
 
     notes.forEach((note) => {
       const oscillator = context.createOscillator();
@@ -431,24 +441,25 @@
     });
   }
 
-  async function playSelectedSound(context) {
+  async function playSelectedSound(context, kind = 'new') {
     try {
       const r = await fetch('/api/sounds', { cache: 'no-store', credentials: 'same-origin' });
       const info = await r.json().catch(() => ({}));
-      const name = String(info.current || 'default');
+      const name = String((kind === 'close' ? info.closeCurrent : info.current) || 'default');
       if (!r.ok || name === 'default' || name === '') {
-        playDefaultNotes(context);
+        playDefaultNotes(context, kind);
         return;
       }
-      const audio = new Audio('/api/sounds/audio?t=' + Date.now());
+      const params = kind === 'close' ? '?kind=close&t=' : '?t=';
+      const audio = new Audio('/api/sounds/audio' + params + Date.now());
       audio.volume = 0.9;
       await audio.play();
     } catch {
-      playDefaultNotes(context);
+      playDefaultNotes(context, kind);
     }
   }
 
-  function playNewTicketSound() {
+  function playAlertSound(kind) {
     if (!state.soundEnabled || document.hidden) return;
     unlockAudio();
     const context = state.audioContext;
@@ -457,8 +468,11 @@
       const resumed = context.resume();
       if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
     }
-    playSelectedSound(context);
+    playSelectedSound(context, kind);
   }
+
+  function playNewTicketSound() { playAlertSound('new'); }
+  function playCloseTicketSound() { playAlertSound('close'); }
 
   /* ── Состояние соединения и часы ─────────────────────────── */
 
@@ -487,6 +501,7 @@
 
   let summaryLoading = false;
   let ticketsRequest = 0;
+  let activityLoading = false;
 
   async function loadSummary() {
     if (summaryLoading) return false;
@@ -504,6 +519,28 @@
       return false;
     } finally {
       summaryLoading = false;
+    }
+  }
+
+  async function loadActivity() {
+    if (activityLoading) return false;
+    activityLoading = true;
+    try {
+      const after = state.lastEventId === null ? 0 : state.lastEventId;
+      const response = await fetch('/api/activity?after=' + after, { cache: 'no-store' });
+      if (!response.ok) return false;
+      const data = await response.json();
+      const firstLoad = state.lastEventId === null;
+      state.lastEventId = Number(data.lastId) || 0;
+      if (!firstLoad && Array.isArray(data.events) && data.events.some((event) => event.type === 'closed')) {
+        playCloseTicketSound();
+      }
+      return true;
+    } catch (error) {
+      console.warn('[dashboard] activity', error);
+      return false;
+    } finally {
+      activityLoading = false;
     }
   }
 
@@ -612,7 +649,7 @@
     els.refreshBtn.classList.add('is-spinning');
     if (options.manual) resetRotation();
     try {
-      await Promise.all([loadSummary(), loadTickets(options)]);
+      await Promise.all([loadSummary(), loadTickets(options), loadActivity()]);
     } finally {
       window.setTimeout(() => els.refreshBtn.classList.remove('is-spinning'), 350);
     }
@@ -1095,34 +1132,42 @@
     return data;
   }
 
+  function fillSoundSelect(select, sounds, current) {
+    if (!select) return;
+    select.replaceChildren();
+    sounds.forEach((sound) => {
+      const opt = create('option', '', sound.name || String(sound.id));
+      opt.value = String(sound.id);
+      select.append(opt);
+    });
+    if (current) select.value = String(current);
+  }
+
+  function setSoundHint(hint, sounds, current) {
+    if (!hint) return;
+    const selected = sounds.find((sound) => String(sound.id) === String(current));
+    hint.textContent =
+      'Сейчас: ' + (selected ? selected.name : current || 'Стандартный') + ' · сервер: ' + window.location.host;
+  }
+
   async function adminLoadSounds() {
     const r = await fetch('/api/sounds', { cache: 'no-store', credentials: 'same-origin' });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Не удалось получить список звуков');
     const sounds = Array.isArray(data.sounds) ? data.sounds : [];
-    if (els.adminSoundSelect) {
-      els.adminSoundSelect.replaceChildren();
-      sounds.forEach((sound) => {
-        const opt = create('option', '', sound.name || String(sound.id));
-        opt.value = String(sound.id);
-        els.adminSoundSelect.append(opt);
-      });
-      if (data.current) els.adminSoundSelect.value = String(data.current);
-    }
-    if (els.adminSoundHint) {
-      const current = sounds.find((sound) => String(sound.id) === String(data.current));
-      els.adminSoundHint.textContent =
-        'Сейчас: ' + (current ? current.name : data.current || 'Стандартный') + ' · сервер: ' + window.location.host;
-    }
+    fillSoundSelect(els.adminSoundSelect, sounds, data.current);
+    fillSoundSelect(els.adminCloseSoundSelect, sounds, data.closeCurrent);
+    setSoundHint(els.adminSoundHint, sounds, data.current);
+    setSoundHint(els.adminCloseSoundHint, sounds, data.closeCurrent);
     return data;
   }
 
-  async function adminSetSound(name) {
+  async function adminSetSound(name, kind = 'new') {
     const r = await fetch('/api/admin/sounds', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, kind }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Не удалось установить звук');
@@ -1660,20 +1705,33 @@
         }
       });
     }
-    if (els.adminSoundApply) {
-      els.adminSoundApply.addEventListener('click', async () => {
-        const name = String(els.adminSoundSelect?.value || '');
+    const bindSoundApply = (button, select, kind) => {
+      if (!button) return;
+      button.addEventListener('click', async () => {
+        const name = String(select?.value || '');
         if (!name) { showToast('Выберите звук из списка', true); return; }
-        els.adminSoundApply.disabled = true;
+        button.disabled = true;
         try {
-          const data = await adminSetSound(name);
-          if (els.soundMenu) els.soundMenu.open = false;
-          showToast('Звук установлен: ' + (name === 'default' ? 'Стандартный' : name));
-          if (data && data.current && els.adminSoundSelect) els.adminSoundSelect.value = String(data.current);
+          const data = await adminSetSound(name, kind);
+          await adminLoadSounds();
+          if (data && data.current && select) select.value = String(kind === 'close' ? data.closeCurrent : data.current);
+          showToast((kind === 'close' ? 'Звук закрытия установлен: ' : 'Звук установлен: ') + (name === 'default' ? 'Стандартный' : name));
         } catch (err) {
           showToast(err.message || 'Ошибка установки звука', true);
         } finally {
-          els.adminSoundApply.disabled = false;
+          button.disabled = false;
+        }
+      });
+    };
+    bindSoundApply(els.adminSoundApply, els.adminSoundSelect, 'new');
+    bindSoundApply(els.adminCloseSoundApply, els.adminCloseSoundSelect, 'close');
+    if (els.adminCloseSoundRefresh) {
+      els.adminCloseSoundRefresh.addEventListener('click', async () => {
+        try {
+          await adminLoadSounds();
+          showToast('Список звуков обновлён');
+        } catch (err) {
+          showToast(err.message || 'Ошибка обновления', true);
         }
       });
     }
@@ -1803,6 +1861,7 @@
     window.setInterval(rotationTick, 250);
     window.setInterval(() => loadSummary(), 15000);
     window.setInterval(() => loadTickets(), 10000);
+    window.setInterval(() => loadActivity(), 10000);
   }
 
   function init() {

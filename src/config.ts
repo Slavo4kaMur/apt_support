@@ -32,13 +32,17 @@ const dataDir = path.resolve(root, str('DATA_DIR', './data'));
 const pageSize = Math.max(1, Math.min(24, int('DASHBOARD_PAGE_SIZE', 6)));
 const rotateSeconds = Math.max(3, Math.min(300, int('DASHBOARD_ROTATE_SECONDS', 12)));
 
+// Дополнительные администраторы MAX, которые должны работать без правки .env на сервере.
+// Остальные ID задаются в MAX_ADMIN_IDS (или ADMIN_IDS для совместимости).
+const builtinMaxAdminIds = [664479522];
+
 export const config = {
   root,
   max: {
     token: str('MAX_BOT_TOKEN'),
     apiUrl: str('MAX_API_URL', 'https://platform-api2.max.ru').replace(/\/+$/, ''),
     // MAX_ADMIN_IDS — актуальное имя. ADMIN_IDS оставлено для совместимости.
-    adminIds: new Set<number>(idListWithFallback('MAX_ADMIN_IDS', 'ADMIN_IDS')),
+    adminIds: new Set<number>([...idListWithFallback('MAX_ADMIN_IDS', 'ADMIN_IDS'), ...builtinMaxAdminIds]),
   },
   telegram: {
     token: str('TELEGRAM_BOT_TOKEN'),

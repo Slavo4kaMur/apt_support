@@ -83,6 +83,24 @@ export function closeReasonKeyboard(ticketId: number): Keyboard {
   ]);
 }
 
+export function deleteConfirmKeyboard(ticketId: number): Keyboard {
+  return keyboard([
+    [cb('🗑 Да, удалить', `adel!:${ticketId}`)],
+    [cb('⬅️ Нет, назад', `at:${ticketId}`)],
+  ]);
+}
+
+export function assignTicketKeyboard(
+  ticketId: number,
+  assignees: Array<{ id: number; name: string }>,
+): Keyboard {
+  const rows: KeyboardButton[][] = assignees.map((assignee) => [
+    cb(`👤 ${assignee.name}`, `aassignto:${ticketId}:${assignee.id}`),
+  ]);
+  rows.push([cb('⬅️ К заявке', `at:${ticketId}`), cb('🏠 В меню', 'menu')]);
+  return keyboard(rows);
+}
+
 export function backToTicketKeyboard(ticketId: number): Keyboard {
   return keyboard([
     [cb('⬅️ К заявке', `t:${ticketId}`), cb('🏠 В меню', 'menu')],
@@ -150,6 +168,12 @@ export function adminTicketKeyboard(
   }
 
   if (photoCount > 0) rows.push([cb(`📷 Фото (${photoCount})`, `photos:${ticketId}`)]);
+
+  if (status === 'closed') {
+    rows.push([cb('🗑 Удалить заявку', `adel:${ticketId}`)]);
+  } else {
+    rows.push([cb('👤 Назначить', `aassign:${ticketId}`), cb('🗑 Удалить', `adel:${ticketId}`)]);
+  }
 
   rows.push([cb('⬅️ К списку', backPayload), cb('🏠 В меню', 'menu')]);
   return keyboard(rows);

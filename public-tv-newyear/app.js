@@ -26,6 +26,7 @@
     serverOffset: 0,
     rotateStartedAt: 0,
     knownTicketIds: null,
+    lastEventId: null,
     audioContext: null,
     audioUnlocked: false,
     soundEnabled: true,
@@ -70,12 +71,17 @@
     } catch { state.audioUnlocked = true; }
   }
 
-  function playDefaultNotes(context) {
+  function playDefaultNotes(context, kind = 'new') {
     const now = context.currentTime;
-    const notes = [
-      { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
-      { freq: 1174.66, at: 0.14, duration: 0.34, volume: 0.11 },
-    ];
+    const notes = kind === 'close'
+      ? [
+          { freq: 659.25, at: 0, duration: 0.22, volume: 0.12 },
+          { freq: 523.25, at: 0.16, duration: 0.36, volume: 0.1 },
+        ]
+      : [
+          { freq: 880, at: 0, duration: 0.24, volume: 0.13 },
+          { freq: 1174.66, at: 0.14, duration: 0.34, volume: 0.11 },
+        ];
     notes.forEach((note) => {
       const oscillator = context.createOscillator();
       const gain = context.createGain();
@@ -93,24 +99,25 @@
     });
   }
 
-  async function playSelectedSound(context) {
+  async function playSelectedSound(context, kind = 'new') {
     try {
       const r = await fetch('/api/sounds', { cache: 'no-store', credentials: 'same-origin' });
       const info = await r.json().catch(() => ({}));
-      const name = String(info.current || 'default');
+      const name = String((kind === 'close' ? info.closeCurrent : info.current) || 'default');
       if (!r.ok || name === 'default' || name === '') {
-        playDefaultNotes(context);
+        playDefaultNotes(context, kind);
         return;
       }
-      const audio = new Audio('/api/sounds/audio?t=' + Date.now());
+      const params = kind === 'close' ? '?kind=close&t=' : '?t=';
+      const audio = new Audio('/api/sounds/audio' + params + Date.now());
       audio.volume = 0.9;
       await audio.play();
     } catch {
-      playDefaultNotes(context);
+      playDefaultNotes(context, kind);
     }
   }
 
-  function playNewTicketSound() {
+  function playAlertSound(kind) {
     if (!state.soundEnabled || document.hidden) return;
     unlockAudio();
     const context = state.audioContext;
@@ -119,8 +126,11 @@
       const resumed = context.resume();
       if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
     }
-    playSelectedSound(context);
+    playSelectedSound(context, kind);
   }
+
+  function playNewTicketSound() { playAlertSound('new'); }
+  function playCloseTicketSound() { playAlertSound('close'); }
 
   async function loadSummary() {
     try {
@@ -129,6 +139,26 @@
       const data = await r.json();
       state.rotateMs = Math.max(3000, Number(data.meta?.rotateMs) || state.rotateMs);
     } catch {}
+  }
+
+  let activityLoading = false;
+
+  async function loadActivity() {
+    if (activityLoading) return;
+    activityLoading = true;
+    try {
+      const after = state.lastEventId === null ? 0 : state.lastEventId;
+      const r = await fetch('/api/activity?after=' + after, { cache: 'no-store' });
+      if (!r.ok) return;
+      const data = await r.json();
+      const first = state.lastEventId === null;
+      state.lastEventId = Number(data.lastId) || 0;
+      if (!first && Array.isArray(data.events) && data.events.some((event) => event.type === 'closed')) {
+        playCloseTicketSound();
+      }
+    } catch {} finally {
+      activityLoading = false;
+    }
   }
 
   function pageCount() {
@@ -293,7 +323,7 @@
   }
 
   async function refreshAll() {
-    await Promise.all([loadSummary(), loadTickets()]);
+    await Promise.all([loadSummary(), loadTickets(), loadActivity()]);
   }
 
   function startTimers() {
@@ -301,6 +331,7 @@
     window.setInterval(rotationTick, 250);
     window.setInterval(loadSummary, 15000);
     window.setInterval(loadTickets, 10000);
+    window.setInterval(loadActivity, 10000);
   }
 
   function init() {

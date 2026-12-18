@@ -1870,7 +1870,17 @@ body.festive .card {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-height: min(76vh, 620px);
+  overflow-y: auto;
 }
+.admin-sound-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(185, 199, 221, 0.16);
+}
+.admin-sound-section:last-child { padding-bottom: 0; border-bottom: 0; }
 .admin-sound-popover .admin-select { min-width: 0; width: 100%; }
 .admin-sound-actions { display: flex; gap: 8px; }
 .admin-sound-actions button { flex: 1 1 auto; }

@@ -11,6 +11,7 @@ import {
   getTicketDetail,
   initDb,
   listTickets,
+  resolveUser,
   takeTicket,
   closeTicket,
   addComment,
@@ -101,6 +102,7 @@ test('жизненный цикл заявки', () => {
 
 class FakeTransport implements BotTransport {
   readonly sent: Array<{ externalId: number; text: string; photos: number }> = [];
+  readonly payloads: string[] = [];
 
   constructor(
     readonly platform: Platform,
@@ -125,6 +127,11 @@ class FakeTransport implements BotTransport {
 
   async sendMessage(externalId: number, text: string, options: SendOptions = {}): Promise<void> {
     this.sent.push({ externalId, text, photos: options.photos?.length ?? 0 });
+    for (const row of options.keyboard ?? []) {
+      for (const button of row) {
+        if (button.payload) this.payloads.push(button.payload);
+      }
+    }
   }
 
   async answerCallback(): Promise<void> {
@@ -149,6 +156,9 @@ function callbackEvent(user: IncomingUser, payload: string): BotEvent {
 
 test('боты MAX и Telegram работают с общей базой заявок', async () => {
   initDb(':memory:');
+  // Тест должен проходить в любое время суток: создание заявки ограничено 8:30–17:00 МСК.
+  const originalNow = Date.now;
+  Date.now = () => Date.UTC(2026, 11, 18, 7, 0, 0); // 10:00 Europe/Moscow
   const maxAdminId = 901_001;
   const telegramAdminId = 902_001;
 
@@ -175,13 +185,15 @@ test('боты MAX и Telegram работают с общей базой зая�
   try {
     // Пользователь создаёт заявку в Telegram.
     await run('telegram', callbackEvent(telegramUser, 'new'));
+    await run('telegram', callbackEvent(telegramUser, 'bld:main'));
     await run('telegram', messageEvent(telegramUser, '214'));
     await run('telegram', messageEvent(telegramUser, 'Не включается монитор, индикатор не горит'));
+    await run('telegram', messageEvent(telegramUser, '+7 900 000-00-00'));
 
     const created = listTickets({ status: 'all' })[0];
     assert.ok(created, 'заявка должна быть создана');
     assert.equal(created.status, 'new');
-    assert.equal(created.cabinet, '214');
+    assert.ok(created.cabinet.endsWith('214'));
     assert.equal(getIdentity(created.user_id)?.platform, 'telegram');
 
     // Новую заявку видят администраторы обеих платформ.
@@ -226,14 +238,16 @@ test('боты MAX и Telegram работают с общей базой зая�
 
     // Вторая заявка создана в MAX, её ведёт администратор Telegram.
     await run('max', callbackEvent({ externalId: 700_001, firstName: 'Мария' }, 'new'));
+    await run('max', callbackEvent({ externalId: 700_001, firstName: 'Мария' }, 'bld:new'));
     await run('max', messageEvent({ externalId: 700_001, firstName: 'Мария' }, '305'));
     await run(
       'max',
       messageEvent({ externalId: 700_001, firstName: 'Мария' }, 'Принтер печатает бледно, нужен картридж'),
     );
+    await run('max', messageEvent({ externalId: 700_001, firstName: 'Мария' }, '+7 900 111-22-33'));
 
     const second = listTickets({ status: 'all' }).find(
-      (ticket) => ticket.status === 'new' && ticket.cabinet === '305',
+      (ticket) => ticket.status === 'new' && ticket.cabinet.endsWith('305'),
     );
     assert.ok(second);
 
@@ -256,10 +270,12 @@ test('боты MAX и Telegram работают с общей базой зая�
 
     // Автор закрывает третью заявку сам: подтверждение и кнопка «Да».
     await run('telegram', callbackEvent(telegramUser, 'new'));
+    await run('telegram', callbackEvent(telegramUser, 'bld:main'));
     await run('telegram', messageEvent(telegramUser, '108'));
     await run('telegram', messageEvent(telegramUser, 'Сломался сканер в МФУ'));
+    await run('telegram', messageEvent(telegramUser, '+7 900 444-55-66'));
     const third = listTickets({ status: 'all' }).find(
-      (ticket) => ticket.status === 'new' && ticket.cabinet === '108',
+      (ticket) => ticket.status === 'new' && ticket.cabinet.endsWith('108'),
     );
     assert.ok(third);
 
@@ -269,6 +285,79 @@ test('боты MAX и Telegram работают с общей базой зая�
     await run('telegram', callbackEvent(telegramUser, `uclose!:${third.id}`));
     assert.equal(getTicket(third.id)?.status, 'closed');
     assert.equal(getTicket(third.id)?.closed_by_name, 'Иван Петров');
+  } finally {
+    Date.now = originalNow;
+    config.max.adminIds.clear();
+    config.telegram.adminIds.clear();
+    for (const id of savedMaxAdmins) config.max.adminIds.add(id);
+    for (const id of savedTelegramAdmins) config.telegram.adminIds.add(id);
+    closeDb();
+  }
+});
+
+test('админ MAX назначает исполнителя и удаляет заявку из бота', async () => {
+  initDb(':memory:');
+  const zhenyaId = 150613357;
+  const assigneeId = 664479522;
+  const authorId = 704_001;
+
+  const savedMaxAdmins = new Set(config.max.adminIds);
+  const savedTelegramAdmins = new Set(config.telegram.adminIds);
+  config.max.adminIds.clear();
+  config.telegram.adminIds.clear();
+  config.max.adminIds.add(zhenyaId);
+  config.max.adminIds.add(assigneeId);
+
+  const max = new FakeTransport('max', 'MAX');
+  const bot = new ItDeskBot([max]);
+  const run = (platform: Platform, event: BotEvent) =>
+    (bot as unknown as { handleEvent(platform: Platform, event: BotEvent): Promise<void> }).handleEvent(
+      platform,
+      event,
+    );
+
+  const zhenya: IncomingUser = { externalId: zhenyaId, firstName: 'Женя' };
+  const assignee: IncomingUser = { externalId: assigneeId, firstName: 'Новый админ' };
+  const author: IncomingUser = { externalId: authorId, firstName: 'Автор' };
+
+  try {
+    await run('max', messageEvent(assignee, '/id'));
+
+    const ticket = createTicket({
+      userId: resolveUser('max', authorId),
+      userName: 'Автор',
+      cabinet: '[Новый (Лабораторный Корпус)] 214',
+      problem: 'Не работает розетка',
+      contactPhone: '+7 900 000-00-00',
+      photos: [],
+    });
+
+    await run('max', callbackEvent(zhenya, `at:${ticket.id}`));
+    assert.ok(max.payloads.includes(`aassign:${ticket.id}`));
+    assert.ok(max.payloads.includes(`adel:${ticket.id}`));
+
+    await run('max', callbackEvent(zhenya, `aassign:${ticket.id}`));
+    assert.ok(max.payloads.includes(`aassignto:${ticket.id}:${assigneeId}`));
+
+    await run('max', callbackEvent(zhenya, `aassignto:${ticket.id}:${assigneeId}`));
+    const assigned = getTicket(ticket.id);
+    assert.equal(assigned?.status, 'in_progress');
+    assert.equal(assigned?.assignee_name, 'Новый админ');
+    assert.ok(
+      max.sent.some((item) => item.externalId === authorId && item.text.includes('принята в работу')),
+      'автор должен узнать об исполнителе',
+    );
+    assert.ok(
+      max.sent.some((item) => item.externalId === assigneeId && item.text.includes('Вам назначена заявка')),
+      'исполнитель должен получить уведомление',
+    );
+
+    await run('max', callbackEvent(zhenya, `adel:${ticket.id}`));
+    assert.ok(max.payloads.includes(`adel!:${ticket.id}`));
+
+    await run('max', callbackEvent(zhenya, `adel!:${ticket.id}`));
+    assert.equal(getTicket(ticket.id), null);
+    assert.ok(max.sent.some((item) => item.externalId === authorId && item.text.includes('удалена администратором')));
   } finally {
     config.max.adminIds.clear();
     config.telegram.adminIds.clear();

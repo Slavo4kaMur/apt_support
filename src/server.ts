@@ -191,10 +191,18 @@ function adminInternalId(externalId: number): number {
   return store.getUserByExternal('max', externalId)?.user_id ?? store.resolveUser('max', externalId);
 }
 
-/* ── Звук новой заявки ───────────────────────────────────────────────── */
+/* ── Звуки новых и закрытых заявок ───────────────────────────────────── */
 
 const DEFAULT_SOUND = 'default';
-const SOUND_META_KEY = 'alert_sound';
+type SoundKind = 'new' | 'close';
+const SOUND_META_KEYS: Record<SoundKind, string> = {
+  new: 'alert_sound',
+  close: 'close_sound',
+};
+
+function parseSoundKind(value: unknown): SoundKind {
+  return value === 'close' ? 'close' : 'new';
+}
 
 function isSoundFileName(name: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*\.mp3$/i.test(name);
@@ -218,11 +226,23 @@ function listSoundNames(): string[] {
   }
 }
 
-function currentSoundName(): string {
-  const saved = (store.getMeta(SOUND_META_KEY) ?? '').trim();
+function currentSoundName(kind: SoundKind = 'new'): string {
+  const saved = (store.getMeta(SOUND_META_KEYS[kind]) ?? '').trim();
   if (!saved || saved === DEFAULT_SOUND) return DEFAULT_SOUND;
   const filePath = soundFilePath(saved);
   return filePath && fs.existsSync(filePath) ? saved : DEFAULT_SOUND;
+}
+
+function soundSelection() {
+  const sounds = [
+    { id: DEFAULT_SOUND, name: 'Стандартный' },
+    ...listSoundNames().map((name) => ({ id: name, name })),
+  ];
+  return {
+    current: currentSoundName('new'),
+    closeCurrent: currentSoundName('close'),
+    sounds,
+  };
 }
 
 function registerCommon(app: express.Express): void {
@@ -250,19 +270,12 @@ function registerReadApi(app: express.Express): void {
 
   app.get('/api/sounds', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const names = listSoundNames();
-    res.json({
-      current: currentSoundName(),
-      sounds: [
-        { id: DEFAULT_SOUND, name: 'Стандартный' },
-        ...names.map((name) => ({ id: name, name })),
-      ],
-    });
+    res.json(soundSelection());
   });
 
-  app.get('/api/sounds/audio', (_req, res) => {
+  app.get('/api/sounds/audio', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const name = currentSoundName();
+    const name = currentSoundName(parseSoundKind(req.query.kind));
     const filePath = name === DEFAULT_SOUND ? null : soundFilePath(name);
     if (!filePath || !fs.existsSync(filePath)) {
       res.status(404).json({ error: 'Используется стандартный звук' });
@@ -270,6 +283,18 @@ function registerReadApi(app: express.Express): void {
     }
     res.type('audio/mpeg');
     res.sendFile(filePath);
+  });
+
+  app.get('/api/activity', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const afterId = Math.max(0, Number.parseInt(String(req.query.after ?? '0'), 10) || 0);
+    const events = store.listActivityEvents(afterId, 50).map((event) => ({
+      id: event.id,
+      type: event.type,
+      ticketId: event.ticket_id,
+      createdAt: event.created_at,
+    }));
+    res.json({ events, lastId: store.latestActivityEventId() });
   });
 
   app.get('/api/tickets', (req, res) => {
@@ -377,6 +402,7 @@ function registerAdminApi(app: express.Express): void {
 
   app.post('/api/admin/sounds', requireWebAdmin, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const kind = parseSoundKind(req.body?.kind);
     const name = String(req.body?.name ?? '').trim();
     if (name !== DEFAULT_SOUND && !soundFilePath(name)) {
       res.status(400).json({ error: 'Недопустимое имя файла. Разрешены латинские буквы, цифры и .mp3' });
@@ -386,8 +412,8 @@ function registerAdminApi(app: express.Express): void {
       res.status(404).json({ error: 'Файл не найден. Нажмите «Обновить»' });
       return;
     }
-    store.setMeta(SOUND_META_KEY, name === DEFAULT_SOUND ? '' : name);
-    res.json({ ok: true, current: currentSoundName() });
+    store.setMeta(SOUND_META_KEYS[kind], name === DEFAULT_SOUND ? '' : name);
+    res.json({ ok: true, current: currentSoundName('new'), closeCurrent: currentSoundName('close') });
   });
 
   app.post(
@@ -418,7 +444,7 @@ function registerAdminApi(app: express.Express): void {
       }
       fs.mkdirSync(config.soundsDir, { recursive: true });
       fs.writeFileSync(soundFilePath(name)!, body);
-      res.json({ ok: true, name, current: currentSoundName() });
+      res.json({ ok: true, name, current: currentSoundName('new'), closeCurrent: currentSoundName('close') });
     },
   );
 

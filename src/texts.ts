@@ -58,7 +58,7 @@ export function helpText(admin: boolean): string {
       '',
       '🛠 Для администратора:',
       '/admin — панель заявок',
-      'В карточке заявки можно взять её в работу, написать комментарий, приложить фото, закрыть с отчётом о выполнении или вернуть в работу.',
+      'В карточке заявки можно взять её в работу, назначить исполнителя, написать комментарий, приложить фото, закрыть с отчётом о выполнении, вернуть в работу или удалить заявку.',
     );
   }
   return lines.join('\n');
@@ -371,5 +371,29 @@ export function reopenNotificationText(ticket: TicketRow): string {
     `🔁 Заявка ${ticketNumber(ticket.id)} возвращена в работу`,
     '',
     'Статус снова «В работе». Мы свяжемся с вами при необходимости.',
+  ].join('\n');
+}
+
+export function deleteConfirmText(ticket: TicketRow): string {
+  return [
+    `🗑 Удалить заявку ${ticketNumber(ticket.id)}?`,
+    '',
+    `🏢 Кабинет: ${ticket.cabinet}`,
+    `📝 ${shorten(ticket.problem, 240)}`,
+    '',
+    'Заявка, комментарии и фото будут удалены без возможности восстановления.',
+  ].join('\n');
+}
+
+export function assignmentNotificationText(ticket: TicketRow, assigneeName: string, actorName: string): string {
+  return [
+    `👤 Вам назначена заявка ${ticketNumber(ticket.id)}`,
+    '',
+    `Назначил(а): ${actorName}`,
+    `🕒 ${formatDateTime(ticket.taken_at ?? Date.now())}`,
+    `🏢 Кабинет: ${ticket.cabinet}`,
+    `📝 ${shorten(ticket.problem, 300)}`,
+    '',
+    'Откройте заявку, чтобы написать автору или закрыть её.',
   ].join('\n');
 }

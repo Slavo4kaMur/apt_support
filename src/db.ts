@@ -728,6 +728,27 @@ export function setMeta(key: string, value: string): void {
     .run(key, value);
 }
 
+/** События создания и закрытия заявок — используются табло для звуковых оповещений. */
+export function listActivityEvents(afterId: number, limit = 50): EventRow[] {
+  const safeLimit = Math.max(1, Math.min(200, limit));
+  return db()
+    .prepare(
+      `SELECT id, ticket_id, type, actor_id, actor_name, details, created_at
+       FROM ticket_events
+       WHERE id > ? AND type IN ('created', 'closed')
+       ORDER BY id ASC
+       LIMIT ?`,
+    )
+    .all(afterId, safeLimit) as unknown as EventRow[];
+}
+
+export function latestActivityEventId(): number {
+  const row = db()
+    .prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events WHERE type IN ('created', 'closed')")
+    .get() as { id: number } | undefined;
+  return row?.id ?? 0;
+}
+
 export function getAdminIdsFromTickets(): number[] {
   return (db()
     .prepare("SELECT DISTINCT assignee_id AS id FROM tickets WHERE assignee_id IS NOT NULL")
