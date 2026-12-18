@@ -132,6 +132,7 @@ function ticketDto(ticket: TicketListItem) {
     number: ticketNumber(ticket.id),
     cabinet: ticket.cabinet,
     problem: ticket.problem,
+    contactPhone: ticket.contact_phone ?? null,
     status: ticket.status,
     statusLabel: STATUS_META[ticket.status].label,
     statusColor: STATUS_META[ticket.status].color,
@@ -449,15 +450,20 @@ function registerAdminApi(app: express.Express): void {
   app.patch('/api/admin/tickets/:id', requireWebAdmin, (req, res) => {
     const id = parseTicketId(req.params.id);
     if (!id) { res.status(400).json({ error: 'Неверный ID' }); return; }
-    const cabinet = req.body?.cabinet !== undefined ? cleanText(req.body.cabinet, 120) : undefined;
+    const cabinet = req.body?.cabinet !== undefined ? cleanText(req.body.cabinet, 160) : undefined;
     const problem = req.body?.problem !== undefined ? cleanText(req.body.problem, 4000) : undefined;
+    const contactPhone = req.body?.contactPhone !== undefined ? cleanText(req.body.contactPhone, 40) : undefined;
     if (cabinet !== undefined && !cabinet) { res.status(400).json({ error: 'Кабинет не может быть пустым' }); return; }
     if (problem !== undefined && !problem) { res.status(400).json({ error: 'Описание не может быть пустым' }); return; }
-    const updated = store.updateTicketFields(id, { cabinet, problem });
+    if (contactPhone !== undefined && contactPhone.replace(/\D/g, '').length < 5) {
+      res.status(400).json({ error: 'Укажите корректный номер телефона' });
+      return;
+    }
+    const updated = store.updateTicketFields(id, { cabinet, problem, contactPhone });
     if (!updated) { res.status(404).json({ error: 'Заявка не найдена' }); return; }
     const session = (req as any).webAdmin as SessionPayload;
     store.addEvent(id, 'updated', adminInternalId(session.uid), adminName(session.uid), 'Заявка отредактирована в веб-панели');
-    res.json({ ok: true, ticket: { id: updated.id, cabinet: updated.cabinet, problem: updated.problem } });
+    res.json({ ok: true, ticket: { id: updated.id, cabinet: updated.cabinet, problem: updated.problem, contactPhone: updated.contact_phone ?? null } });
   });
 
   app.post('/api/admin/tickets/:id/status', requireWebAdmin, (req, res) => {

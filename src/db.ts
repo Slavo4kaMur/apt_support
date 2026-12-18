@@ -51,6 +51,7 @@ export function initDb(filePath = config.dbPath): void {
       user_username   TEXT,
       cabinet         TEXT NOT NULL,
       problem         TEXT NOT NULL,
+      contact_phone   TEXT,
       status          TEXT NOT NULL DEFAULT 'new'
                       CHECK (status IN ('new', 'in_progress', 'closed')),
       assignee_id     INTEGER,
@@ -126,6 +127,7 @@ export function initDb(filePath = config.dbPath): void {
   `);
 
   ensureColumn('attachments', 'telegram_file_id', 'TEXT');
+  ensureColumn('tickets', 'contact_phone', 'TEXT');
 
   // Базы, созданные до появления Telegram, хранят в users.user_id внешний ID MAX.
   // Сохраняем эти значения как внутренние ID и заводим для них identity-записи.
@@ -225,6 +227,7 @@ export function createTicket(input: {
   userUsername?: string | null;
   cabinet: string;
   problem: string;
+  contactPhone: string;
   photos: Array<{ filePath: string; mime: string; size: number }>;
 }): TicketRow {
   const now = Date.now();
@@ -232,8 +235,8 @@ export function createTicket(input: {
     const result = db()
       .prepare(
         `INSERT INTO tickets
-           (user_id, user_name, user_username, cabinet, problem, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'new', ?, ?)`,
+           (user_id, user_name, user_username, cabinet, problem, contact_phone, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
       )
       .run(
         input.userId,
@@ -241,6 +244,7 @@ export function createTicket(input: {
         input.userUsername ?? null,
         input.cabinet,
         input.problem,
+        input.contactPhone,
         now,
         now,
       );
@@ -259,7 +263,7 @@ export function createTicket(input: {
   });
 }
 
-export function updateTicketFields(id: number, fields: { cabinet?: string; problem?: string }): TicketRow | null {
+export function updateTicketFields(id: number, fields: { cabinet?: string; problem?: string; contactPhone?: string }): TicketRow | null {
   const ticket = getTicket(id);
   if (!ticket) return null;
   const now = Date.now();
@@ -269,6 +273,9 @@ export function updateTicketFields(id: number, fields: { cabinet?: string; probl
     }
     if (fields.problem !== undefined) {
       db().prepare('UPDATE tickets SET problem = ?, updated_at = ? WHERE id = ?').run(fields.problem, now, id);
+    }
+    if (fields.contactPhone !== undefined) {
+      db().prepare('UPDATE tickets SET contact_phone = ?, updated_at = ? WHERE id = ?').run(fields.contactPhone, now, id);
     }
   });
   return getTicket(id);

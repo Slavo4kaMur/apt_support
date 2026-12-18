@@ -119,6 +119,21 @@ export function startOfDay(ms: number): number {
   return wallClockAsUtc - offset;
 }
 
+export function isWithinWorkingSubmitWindow(ms = Date.now()): boolean {
+  const parts = partsFormatter.formatToParts(new Date(ms));
+  const get = (type: Intl.DateTimeFormatPartTypes): number => {
+    const part = parts.find((item) => item.type === type);
+    return part ? Number.parseInt(part.value, 10) : 0;
+  };
+  const minutes = get('hour') * 60 + get('minute');
+  // Приём заявок: 8:30-17:00 включительно
+  return minutes >= 8 * 60 + 30 && minutes <= 17 * 60;
+}
+
+export function workingHoursText(): string {
+  return 'Время работы IT-отдела: 9:00–17:00.\nПодать заявку можно с 8:30 до 17:00.';
+}
+
 export function ticketNumber(id: number): string {
   return `#${String(id).padStart(4, '0')}`;
 }

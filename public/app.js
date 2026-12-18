@@ -1251,7 +1251,7 @@
     const cabInput = create('input', 'field-input');
     cabInput.type = 'text';
     cabInput.value = ticket.cabinet || '';
-    cabInput.maxLength = 120;
+    cabInput.maxLength = 160;
     cabLabel.append(cabInput);
 
     const probLabel = create('label', 'field');
@@ -1390,6 +1390,11 @@
     els.modalSubtitle.textContent = `Кабинет ${ticket.cabinet} • создана ${formatFull(ticket.createdAt)}`;
 
     const body = document.createDocumentFragment();
+
+    const meta = create('div', 'detail-meta');
+    meta.append(create('span', 'detail-meta-item', 'Автор: ' + (ticket.author?.name || '—')));
+    if (ticket.contactPhone) meta.append(create('span', 'detail-meta-item', 'Телефон: ' + ticket.contactPhone));
+    body.append(meta);
 
     const top = create('div', 'detail-top');
     top.append(create('span', `badge badge-${ticket.status}`, ticket.statusLabel));

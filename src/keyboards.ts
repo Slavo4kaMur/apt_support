@@ -27,6 +27,14 @@ export function cancelKeyboard(): Keyboard {
   return keyboard([[cb('✖️ Отмена', 'cancel')]]);
 }
 
+export function buildingKeyboard(): Keyboard {
+  return keyboard([
+    [cb('🏫 Новый (Лабораторный Корпус)', 'bld:new')],
+    [cb('🏛 Основной (Основное здание + Концертный зал)', 'bld:main')],
+    [cb('✖️ Отмена', 'cancel')],
+  ]);
+}
+
 export function afterCreateKeyboard(ticketId: number): Keyboard {
   return keyboard([
     [cb('👁 Открыть заявку', `t:${ticketId}`)],

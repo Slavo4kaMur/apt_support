@@ -10,7 +10,7 @@ import type {
   IncomingPhoto,
   IncomingUser,
 } from './transport.js';
-import { ticketNumber } from './time.js';
+import { isWithinWorkingSubmitWindow, ticketNumber } from './time.js';
 import { STATUS_META } from './types.js';
 import type { AttachmentRow, CommentRow, Platform, TicketListItem, TicketRow } from './types.js';
 import {
@@ -19,6 +19,7 @@ import {
   adminTicketKeyboard,
   afterCreateKeyboard,
   backToTicketKeyboard,
+  buildingKeyboard,
   cancelKeyboard,
   closeConfirmKeyboard,
   closeReasonKeyboard,
@@ -32,7 +33,9 @@ import {
   adminListText,
   adminPanelText,
   adminCommentHint,
+  askBuildingText,
   askCabinetText,
+  askContactText,
   askProblemText,
   closeReasonHint,
   closedNotificationText,
@@ -45,6 +48,7 @@ import {
   takenNotificationText,
   ticketCreatedText,
   ticketDetailText,
+  ticketOutOfHoursText,
   userEditedNotificationText,
   welcomeText,
 } from './texts.js';
@@ -248,49 +252,97 @@ export class ItDeskBot {
     photos: IncomingPhoto[],
   ): Promise<void> {
     switch (state) {
+      case 'create:building': {
+        await this.reply(ctx, askBuildingText(), buildingKeyboard());
+        return;
+      }
+
       case 'create:cabinet': {
+        const stateRow = store.getState(ctx.userId);
+        const data = stateRow ? (JSON.parse(stateRow.data) as { building?: string }) : {};
+        const building = data.building?.trim() || 'Не указан';
         if (!text) {
           await this.reply(ctx, '🏢 Напишите номер кабинета текстом, пожалуйста.', cancelKeyboard());
           return;
         }
-        if (text.length > 30) {
-          await this.reply(ctx, 'Слишком длинный номер кабинета. Напишите, например: 214.', cancelKeyboard());
+        if (text.length > 80) {
+          await this.reply(ctx, 'Слишком длинное название кабинета. Напишите короче (до 80 символов), например: 214 или Библиотека.', cancelKeyboard());
           return;
         }
-        store.setState(ctx.userId, 'create:problem', null, { cabinet: text });
-        await this.reply(ctx, askProblemText(text), cancelKeyboard());
+        store.setState(ctx.userId, 'create:problem', null, { building, cabinet: text });
+        await this.reply(ctx, askProblemText(text, building), cancelKeyboard());
         return;
       }
 
       case 'create:problem': {
         const stateRow = store.getState(ctx.userId);
-        const data = stateRow ? (JSON.parse(stateRow.data) as { cabinet?: string }) : {};
+        const data = stateRow ? (JSON.parse(stateRow.data) as { building?: string; cabinet?: string }) : {};
+        const building = data.building?.trim() || 'Не указан';
         const cabinet = data.cabinet?.trim() || '—';
         if (!text) {
-          await this.reply(ctx, '📝 Опишите проблему текстом. Фото можно приложить к этому же сообщению.', cancelKeyboard());
+          await this.reply(ctx, '📝 Опишите проблему текстом. Это обязательное поле. Фото можно приложить к этому же сообщению.', cancelKeyboard());
           return;
         }
         if (text.length < 3) {
           await this.reply(ctx, 'Опишите проблему чуть подробнее — хотя бы несколько слов.', cancelKeyboard());
           return;
         }
+        let savedPhotos: SavedPhoto[] = [];
         if (photos.length > 0) {
-          await this.reply(ctx, '⏳ Загружаю фото и создаю заявку…');
+          await this.reply(ctx, '📎 Загружаю фото…');
+          savedPhotos = await this.downloadPhotos(ctx, photos);
         }
+        store.setState(ctx.userId, 'create:contact', null, { building, cabinet, problem: text, photos: savedPhotos });
+        await this.reply(ctx, askContactText(cabinet, building), cancelKeyboard());
+        return;
+      }
 
-        const saved = await this.downloadPhotos(ctx, photos);
+      case 'create:contact': {
+        const stateRow = store.getState(ctx.userId);
+        const data = stateRow ? (JSON.parse(stateRow.data) as { building?: string; cabinet?: string; problem?: string; photos?: SavedPhoto[] }) : {};
+        const building = data.building?.trim() || 'Не указан';
+        const cabinet = data.cabinet?.trim() || '—';
+        const problem = data.problem?.trim() || '';
+        const pendingPhotos = Array.isArray(data.photos) ? data.photos : [];
+        if (!text) {
+          await this.reply(ctx, '📞 Укажите номер телефона текстом. Это обязательное поле (например: +7 900 000-00-00).', cancelKeyboard());
+          return;
+        }
+        const phone = text.trim();
+        const phoneDigits = phone.replace(/\D/g, '');
+        if (phoneDigits.length < 5 || phone.length > 40) {
+          await this.reply(ctx, 'Укажите корректный номер телефона (например: +7 900 000-00-00).', cancelKeyboard());
+          return;
+        }
+        if (!problem || !cabinet || cabinet === '—') {
+          store.clearState(ctx.userId);
+          await this.reply(ctx, 'Не удалось собрать данные заявки. Начните заново, пожалуйста.', mainMenuKeyboard(ctx.isAdmin));
+          return;
+        }
+        if (!isWithinWorkingSubmitWindow()) {
+          store.clearState(ctx.userId);
+          await this.reply(ctx, ticketOutOfHoursText(), mainMenuKeyboard(ctx.isAdmin));
+          return;
+        }
+        let savedPhotos = pendingPhotos;
+        if (photos.length > 0) {
+          await this.reply(ctx, '📎 Загружаю фото к вашей заявке…');
+          const extra = await this.downloadPhotos(ctx, photos);
+          savedPhotos = [...pendingPhotos, ...extra];
+        }
         const ticket = store.createTicket({
           userId: ctx.userId,
           userName: ctx.name,
           userUsername: ctx.username,
-          cabinet,
-          problem: text,
-          photos: saved,
+          cabinet: `[${building}] ${cabinet}`,
+          problem,
+          contactPhone: phone,
+          photos: savedPhotos,
         });
         store.clearState(ctx.userId);
 
-        await this.reply(ctx, ticketCreatedText(ticket, saved.length), afterCreateKeyboard(ticket.id));
-        await this.notifyAdminsNewTicket(ticket, saved.length);
+        await this.reply(ctx, ticketCreatedText(ticket, savedPhotos.length), afterCreateKeyboard(ticket.id));
+        await this.notifyAdminsNewTicket(ticket, savedPhotos.length);
         return;
       }
 
@@ -301,8 +353,8 @@ export class ItDeskBot {
           await this.reply(ctx, 'Напишите новый номер кабинета.', cancelKeyboard());
           return;
         }
-        if (text.length > 30) {
-          await this.reply(ctx, 'Слишком длинный номер кабинета.', cancelKeyboard());
+        if (text.length > 80) {
+          await this.reply(ctx, 'Слишком длинное название кабинета. Напишите короче (до 80 символов).', cancelKeyboard());
           return;
         }
         const updated = store.updateTicketFields(ticket.id, { cabinet: text });
@@ -526,8 +578,27 @@ export class ItDeskBot {
     }
     if (action === 'new') {
       store.clearState(ctx.userId);
-      store.setState(ctx.userId, 'create:cabinet');
-      await this.reply(ctx, askCabinetText(), cancelKeyboard());
+      if (!isWithinWorkingSubmitWindow()) {
+        await this.reply(ctx, ticketOutOfHoursText(), mainMenuKeyboard(ctx.isAdmin));
+        return;
+      }
+      store.setState(ctx.userId, 'create:building');
+      await this.reply(ctx, askBuildingText(), buildingKeyboard());
+      return;
+    }
+    if (action === 'bld') {
+      const building = first === 'new' ? 'Новый (Лабораторный Корпус)' : first === 'main' ? 'Основной (Основное здание + Концертный зал)' : null;
+      if (!building) {
+        await this.reply(ctx, askBuildingText(), buildingKeyboard());
+        return;
+      }
+      if (!isWithinWorkingSubmitWindow()) {
+        store.clearState(ctx.userId);
+        await this.reply(ctx, ticketOutOfHoursText(), mainMenuKeyboard(ctx.isAdmin));
+        return;
+      }
+      store.setState(ctx.userId, 'create:cabinet', null, { building });
+      await this.reply(ctx, askCabinetText(building), cancelKeyboard());
       return;
     }
     if (action === 'my') {

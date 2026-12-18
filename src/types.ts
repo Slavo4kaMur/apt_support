@@ -25,6 +25,7 @@ export interface TicketRow {
   user_username: string | null;
   cabinet: string;
   problem: string;
+  contact_phone: string | null;
   status: TicketStatus;
   assignee_id: number | null;
   assignee_name: string | null;

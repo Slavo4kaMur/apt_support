@@ -64,18 +64,64 @@ export function helpText(admin: boolean): string {
   return lines.join('\n');
 }
 
-export function askCabinetText(): string {
-  return '🏢 Шаг 1 из 2\n\nНапишите номер кабинета.\nНапример: 214 или 3-12.\n\nЧтобы отменить, нажмите «Отмена».';
+export function askBuildingText(): string {
+  return [
+    '🏢 Шаг 1 из 4',
+    '',
+    'Выберите корпус:',
+    '• Новый (лабораторный корпус)',
+    '• Основной (основное здание + концертный зал)',
+    '',
+    'Чтобы отменить, нажмите «Отмена».',
+  ].join('\n');
 }
 
-export function askProblemText(cabinet: string): string {
+export function askCabinetText(building: string): string {
   return [
-    '📝 Шаг 2 из 2',
+    '🚪 Шаг 2 из 4',
     '',
+    `Корпус: ${building}`,
+    '',
+    'Напишите номер кабинета.',
+    'Например: 214 или 3-12.',
+    '',
+    'Чтобы отменить, нажмите «Отмена».',
+  ].join('\n');
+}
+
+export function askProblemText(cabinet: string, building: string): string {
+  return [
+    '📝 Шаг 3 из 4',
+    '',
+    `Корпус: ${building}`,
     `Кабинет: ${cabinet}`,
     '',
     'Опишите проблему: что случилось и что нужно сделать?',
+    'Это обязательное поле — без описания заявку отправить нельзя.',
     'Можно сразу прикрепить фото к этому сообщению.',
+  ].join('\n');
+}
+
+export function askContactText(cabinet: string, building: string): string {
+  return [
+    '📞 Шаг 4 из 4',
+    '',
+    `Корпус: ${building}`,
+    `Кабинет: ${cabinet}`,
+    '',
+    'Укажите ваш номер телефона для связи.',
+    'Например: +7 900 000-00-00',
+    '',
+    'Это обязательное поле.',
+  ].join('\n');
+}
+
+export function ticketOutOfHoursText(): string {
+  return [
+    '⏰ Сейчас заявки не принимаются.',
+    '',
+    'Время работы IT-отдела: 9:00–17:00.',
+    'Подать заявку можно с 8:30 до 17:00.',
   ].join('\n');
 }
 
@@ -84,6 +130,7 @@ export function ticketCreatedText(ticket: TicketRow, photoCount: number): string
     `✅ Заявка ${ticketNumber(ticket.id)} создана`,
     '',
     `🏢 Кабинет: ${ticket.cabinet}`,
+    ticket.contact_phone ? `📞 Телефон: ${ticket.contact_phone}` : '',
     `🕒 Создана: ${formatDateTime(ticket.created_at)}`,
     `📌 Статус: ${statusTitle(ticket)}`,
     photoCount > 0 ? `📷 Фото: ${photoCount}` : '',
@@ -106,6 +153,7 @@ export function ticketDetailText(
     '',
     `🏢 Кабинет: ${ticket.cabinet}`,
     `👤 Автор: ${ticket.user_name}`,
+    ticket.contact_phone ? `📞 Телефон: ${ticket.contact_phone}` : '',
     `🕒 Создана: ${formatDateTime(ticket.created_at)}`,
     `⏳ ${ageLabel}: ${ticketAge(ticket)}`,
   ];
@@ -275,6 +323,7 @@ export function newTicketAdminText(ticket: TicketRow, photoCount: number): strin
     '',
     `🏢 Кабинет: ${ticket.cabinet}`,
     `👤 Автор: ${ticket.user_name}`,
+    ticket.contact_phone ? `📞 Телефон: ${ticket.contact_phone}` : '',
     `🕒 Создана: ${formatDateTime(ticket.created_at)}`,
     photoCount > 0 ? `📷 Фото: ${photoCount}` : '',
     '',
