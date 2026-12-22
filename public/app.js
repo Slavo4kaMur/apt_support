@@ -34,6 +34,11 @@
       emptyTitle: 'Заявок пока нет',
       emptyText: 'Как только поступит первое обращение, оно появится на табло.',
     },
+    stats: {
+      hint: 'Статистика по исполнителям · рабочее время',
+      emptyTitle: 'Статистики пока нет',
+      emptyText: 'Когда заявки начнут назначаться и закрываться, здесь появится статистика по людям.',
+    },
   };
 
   const EVENT_LABELS = {
@@ -64,6 +69,8 @@
     statClosed: $('statClosed'),
     statAvg: $('statAvg'),
     tabs: document.querySelector('.tabs'),
+    assigneeFilter: $('assigneeFilter'),
+    assigneeFilterWrap: $('assigneeFilterWrap'),
     search: $('search'),
     refreshBtn: $('refreshBtn'),
     festiveToggle: $('festiveToggle'),
@@ -73,6 +80,9 @@
     boardHint: $('boardHint'),
     lastUpdate: $('lastUpdate'),
     board: $('board'),
+    statsView: $('statsView'),
+    statsBody: $('statsBody'),
+    statsEmpty: $('statsEmpty'),
     empty: $('empty'),
     emptyTitle: $('emptyTitle'),
     emptyText: $('emptyText'),
@@ -117,7 +127,10 @@
   const state = {
     filter: 'active',
     query: '',
+    assigneeFilter: '',
+    assigneeOptionsSignature: '',
     tickets: [],
+    peopleStats: [],
     total: 0,
     page: 0,
     signature: '',
@@ -576,16 +589,64 @@
     }
   }
 
+  async function loadPeopleStats() {
+    try {
+      const response = await fetch('/api/stats/people', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      state.peopleStats = Array.isArray(data.people) ? data.people : [];
+      syncAssigneeFilterOptions();
+      if (state.filter === 'stats') renderStats();
+      return true;
+    } catch (error) {
+      console.warn('[dashboard] people stats', error);
+      if (state.filter === 'stats') renderStats();
+      return false;
+    }
+  }
+
+  function syncAssigneeFilterOptions() {
+    const select = els.assigneeFilter;
+    if (!select) return;
+    const current = state.assigneeFilter || '';
+    const options = [
+      { value: '', label: 'Все исполнители' },
+      { value: 'none', label: 'Не назначен' },
+      ...state.peopleStats.map((p) => ({ value: String(p.id), label: p.name || ('ID ' + p.id) })),
+    ];
+    const seen = new Set();
+    const unique = [];
+    for (const opt of options) {
+      if (seen.has(opt.value)) continue;
+      seen.add(opt.value);
+      unique.push(opt);
+    }
+    const signature = unique.map((o) => `${o.value}:${o.label}`).join('|');
+    if (signature !== state.assigneeOptionsSignature) {
+      state.assigneeOptionsSignature = signature;
+      select.replaceChildren();
+      for (const opt of unique) {
+        const o = create('option', '', opt.label);
+        o.value = opt.value;
+        select.append(o);
+      }
+    }
+    const has = Array.from(select.options).some((o) => o.value === current);
+    select.value = has ? current : '';
+    state.assigneeFilter = select.value;
+  }
+
   async function loadTickets(options = {}) {
     const requestId = ++ticketsRequest;
-    const contextKey = `${state.filter}|${state.query}`;
+    const contextKey = `${state.filter}|${state.query}|${state.assigneeFilter}`;
 
     try {
       const params = new URLSearchParams({
-        status: state.filter,
+        status: state.filter === 'stats' ? 'all' : state.filter,
         q: state.query,
         limit: '500',
       });
+      if (state.assigneeFilter) params.set('assignee', state.assigneeFilter);
       const response = await fetch(`/api/tickets?${params.toString()}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
@@ -649,7 +710,8 @@
     els.refreshBtn.classList.add('is-spinning');
     if (options.manual) resetRotation();
     try {
-      await Promise.all([loadSummary(), loadTickets(options), loadActivity()]);
+      await Promise.all([loadSummary(), loadTickets(options), loadPeopleStats(), loadActivity()]);
+      if (state.filter === 'stats') renderStats();
     } finally {
       window.setTimeout(() => els.refreshBtn.classList.remove('is-spinning'), 350);
     }
@@ -698,30 +760,122 @@
     });
   }
 
+  function selectedAssigneeLabel() {
+    const v = state.assigneeFilter || '';
+    if (!v) return '';
+    if (v === 'none') return 'Не назначен';
+    const found = state.peopleStats.find((p) => String(p.id) === String(v));
+    return found ? found.name : ('ID ' + v);
+  }
+
   function updateBoardHint() {
     const base = (FILTERS[state.filter] || FILTERS.active).hint;
+    const parts = [base];
+    const who = selectedAssigneeLabel();
+    if (who) parts.push('исполнитель: ' + who);
+    if (state.filter === 'stats') {
+      els.boardHint.textContent = parts.join(' · ');
+      return;
+    }
     if (state.query) {
       const count = state.tickets.length;
-      els.boardHint.textContent = `${base} · найдено ${count} ${plural(count, 'заявка', 'заявки', 'заявок')}`;
-    } else {
-      els.boardHint.textContent = base;
+      parts.push(`найдено ${count} ${plural(count, 'заявка', 'заявки', 'заявок')}`);
     }
+    els.boardHint.textContent = parts.join(' · ');
   }
 
   function renderEmpty() {
     const filter = FILTERS[state.filter] || FILTERS.active;
-    if (state.query) {
+    const who = selectedAssigneeLabel();
+    if (state.filter === 'stats') {
+      els.emptyTitle.textContent = filter.emptyTitle;
+      els.emptyText.textContent = who ? `Для исполнителя «${who}» пока нет данных.` : filter.emptyText;
+    } else if (state.query) {
       els.emptyTitle.textContent = 'Ничего не найдено';
-      els.emptyText.textContent = `По запросу «${state.query}» заявок нет. Попробуйте изменить условие поиска.`;
+      els.emptyText.textContent = `По запросу «${state.query}»${who ? ` у исполнителя «${who}»` : ''} заявок нет. Попробуйте изменить условие поиска.`;
+    } else if (who) {
+      els.emptyTitle.textContent = 'Заявок нет';
+      els.emptyText.textContent = `У исполнителя «${who}» нет заявок в этом разделе.`;
     } else {
       els.emptyTitle.textContent = filter.emptyTitle;
       els.emptyText.textContent = filter.emptyText;
     }
     els.empty.hidden = false;
     els.board.hidden = true;
+    if (els.statsView) els.statsView.hidden = true;
+  }
+
+  function renderStats() {
+    const rows = Array.isArray(state.peopleStats) ? state.peopleStats.slice() : [];
+    const who = state.assigneeFilter;
+    let filtered = rows;
+    if (who === 'none') filtered = [];
+    else if (who) filtered = rows.filter((p) => String(p.id) === String(who));
+
+    els.board.hidden = true;
+    els.empty.hidden = true;
+    if (els.statsView) els.statsView.hidden = false;
+    if (els.statsBody) {
+      els.statsBody.replaceChildren(...filtered.map((p) => {
+        const tr = document.createElement('tr');
+        const nameTd = document.createElement('td');
+        nameTd.className = 'stats-person';
+        const nameBtn = document.createElement('button');
+        nameBtn.type = 'button';
+        nameBtn.className = 'stats-person-btn';
+        nameBtn.textContent = p.name || ('ID ' + p.id);
+        nameBtn.title = 'Показать заявки этого исполнителя';
+        nameBtn.addEventListener('click', () => {
+          state.assigneeFilter = String(p.id);
+          if (els.assigneeFilter) els.assigneeFilter.value = state.assigneeFilter;
+          state.filter = 'active';
+          state.page = 0;
+          updateTabs();
+          refreshAll({ manual: false }).catch(() => {});
+        });
+        nameTd.append(nameBtn);
+
+        const cells = [
+          numberFormat.format(p.inProgressCount || 0),
+          numberFormat.format(p.activeCount || 0),
+          numberFormat.format(p.closedCount || 0),
+          numberFormat.format(p.closedToday || 0),
+          p.avgResolutionMs == null ? '—' : formatDuration(Number(p.avgResolutionMs) || 0),
+          p.lastClosedAt ? formatFull(p.lastClosedAt) : '—',
+        ];
+        tr.append(nameTd);
+        for (const value of cells) {
+          const td = document.createElement('td');
+          td.textContent = value;
+          tr.append(td);
+        }
+        return tr;
+      }));
+    }
+    const hasRows = filtered.length > 0;
+    if (els.statsEmpty) {
+      if (who === 'none') {
+        els.statsEmpty.textContent = 'Для «Не назначен» персональная статистика не ведётся (нет конкретного исполнителя).';
+        els.statsEmpty.hidden = false;
+      } else {
+        els.statsEmpty.textContent = selectedAssigneeLabel()
+          ? `Для исполнителя «${selectedAssigneeLabel()}» пока нет данных.`
+          : 'Пока нет назначенных заявок для статистики.';
+        els.statsEmpty.hidden = hasRows;
+      }
+    }
+    syncBoardGarland();
+    updateBoardHint();
+    renderFooter();
+    updateTimers();
   }
 
   function renderBoard() {
+    if (state.filter === 'stats') {
+      renderStats();
+      return;
+    }
+    if (els.statsView) els.statsView.hidden = true;
     const items = visibleTickets();
     if (items.length === 0) {
       els.board.replaceChildren();
@@ -834,6 +988,24 @@
   }
 
   function renderFooter() {
+    if (state.filter === 'stats') {
+      const count = Array.isArray(state.peopleStats)
+        ? (state.assigneeFilter && state.assigneeFilter !== 'none'
+            ? state.peopleStats.filter((p) => String(p.id) === String(state.assigneeFilter)).length
+            : (state.assigneeFilter === 'none' ? 0 : state.peopleStats.length))
+        : 0;
+      els.remainingCount.textContent = String(count);
+      els.remainingLabel.textContent = plural(count, 'исполнитель', 'исполнителя', 'исполнителей');
+      els.pageLabel.textContent = 'Статистика';
+      els.dots.replaceChildren();
+      els.progressBar.style.width = '100%';
+      els.progressBar.style.transform = 'scaleX(1)';
+      els.rotateToggle.hidden = true;
+      els.rotateLabel.textContent = 'автообновление';
+      return;
+    }
+
+    els.rotateToggle.hidden = false;
     const pages = pageCount();
     const size = effectivePageSize();
     const shown = visibleTickets().length;
@@ -919,6 +1091,7 @@
 
   function canRotate() {
     return (
+      state.filter !== 'stats' &&
       pageCount() > 1 &&
       state.tickets.length > effectivePageSize() &&
       !state.paused &&
@@ -950,7 +1123,7 @@
   }
 
   function rotationTick() {
-    if (!state.rotateStartedAt) return;
+    if (state.filter === 'stats' || !state.rotateStartedAt) return;
 
     if (!canRotate()) {
       if (state.paused) {
@@ -1781,6 +1954,17 @@
     });
 
     els.search.addEventListener('input', onSearchInput);
+    if (els.assigneeFilter) {
+      els.assigneeFilter.addEventListener('change', () => {
+        state.assigneeFilter = String(els.assigneeFilter.value || '');
+        state.page = 0;
+        resetRotation();
+        if (state.filter === 'stats') renderStats();
+        else loadTickets();
+        updateBoardHint();
+        loadPeopleStats().catch(() => {});
+      });
+    }
     els.search.addEventListener('focus', () => {
       state.searchFocused = true;
       resetRotation();
@@ -1860,7 +2044,8 @@
     window.setInterval(updateTimers, 1000);
     window.setInterval(rotationTick, 250);
     window.setInterval(() => loadSummary(), 15000);
-    window.setInterval(() => loadTickets(), 10000);
+    window.setInterval(() => { if (state.filter !== 'stats') loadTickets(); }, 10000);
+    window.setInterval(() => loadPeopleStats(), 20000);
     window.setInterval(() => loadActivity(), 10000);
   }
 
@@ -1879,6 +2064,7 @@
     startTimers();
     resetRotation();
     loadAdmin();
+    loadPeopleStats().catch(() => {});
     refreshAll();
   }
 

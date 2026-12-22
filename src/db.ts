@@ -570,6 +570,7 @@ export function setAttachmentTelegramFileId(id: number, fileId: string): void {
 type ListFilter = {
   status?: TicketStatus | 'active' | 'all';
   userId?: number;
+  assigneeId?: number | 'none';
   query?: string;
   limit?: number;
   offset?: number;
@@ -589,6 +590,13 @@ function buildListWhere(filter: ListFilter): { where: string; params: Array<stri
   } else if (filter.status && filter.status !== 'all') {
     clauses.push('t.status = ?');
     params.push(filter.status);
+  }
+
+  if (filter.assigneeId === 'none') {
+    clauses.push('t.assignee_id IS NULL');
+  } else if (typeof filter.assigneeId === 'number' && Number.isSafeInteger(filter.assigneeId) && filter.assigneeId > 0) {
+    clauses.push('t.assignee_id = ?');
+    params.push(filter.assigneeId);
   }
 
   const query = filter.query?.trim();
@@ -758,6 +766,78 @@ export function latestActivityEventId(): number {
   return row?.id ?? 0;
 }
 
+
+
+export type PersonStatsRow = {
+  assignee_id: number;
+  assignee_name: string;
+  active_count: number;
+  in_progress_count: number;
+  closed_count: number;
+  closed_today: number;
+  avg_resolution_ms: number | null;
+  last_closed_at: number | null;
+};
+
+export function getPeopleStats(): PersonStatsRow[] {
+  const connection = db();
+  const start = startOfDay(Date.now());
+  const rows = connection
+    .prepare(
+      `SELECT
+          t.assignee_id,
+          COALESCE(MAX(t.assignee_name), 'Без имени') AS assignee_name,
+          SUM(CASE WHEN t.status <> 'closed' THEN 1 ELSE 0 END) AS active_count,
+          SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+          SUM(CASE WHEN t.status = 'closed' THEN 1 ELSE 0 END) AS closed_count,
+          SUM(CASE WHEN t.status = 'closed' AND t.closed_at >= ? THEN 1 ELSE 0 END) AS closed_today,
+          MAX(CASE WHEN t.status = 'closed' THEN t.closed_at ELSE NULL END) AS last_closed_at
+        FROM tickets t
+        WHERE t.assignee_id IS NOT NULL
+        GROUP BY t.assignee_id
+        ORDER BY closed_count DESC, active_count DESC, assignee_name COLLATE NOCASE ASC`,
+    )
+    .all(start) as Array<{
+    assignee_id: number;
+    assignee_name: string;
+    active_count: number;
+    in_progress_count: number;
+    closed_count: number;
+    closed_today: number;
+    last_closed_at: number | null;
+  }>;
+
+  const closedRows = connection
+    .prepare(
+      `SELECT assignee_id, created_at, closed_at
+       FROM tickets
+       WHERE status = 'closed' AND assignee_id IS NOT NULL AND closed_at IS NOT NULL`,
+    )
+    .all() as Array<{ assignee_id: number; created_at: number; closed_at: number }>;
+
+  const avgMap = new Map<number, { total: number; count: number }>();
+  for (const row of closedRows) {
+    const ms = workingDurationMs(row.created_at, row.closed_at);
+    const cur = avgMap.get(row.assignee_id) ?? { total: 0, count: 0 };
+    cur.total += ms;
+    cur.count += 1;
+    avgMap.set(row.assignee_id, cur);
+  }
+
+  return rows.map((row) => {
+    const avg = avgMap.get(row.assignee_id);
+    return {
+      assignee_id: row.assignee_id,
+      assignee_name: row.assignee_name,
+      active_count: Number(row.active_count) || 0,
+      in_progress_count: Number(row.in_progress_count) || 0,
+      closed_count: Number(row.closed_count) || 0,
+      closed_today: Number(row.closed_today) || 0,
+      avg_resolution_ms: avg && avg.count > 0 ? Math.round(avg.total / avg.count) : null,
+      last_closed_at: row.last_closed_at == null ? null : Number(row.last_closed_at),
+    };
+  });
+}
 export function getAdminIdsFromTickets(): number[] {
   return (db()
     .prepare("SELECT DISTINCT assignee_id AS id FROM tickets WHERE assignee_id IS NOT NULL")

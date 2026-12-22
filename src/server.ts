@@ -309,12 +309,62 @@ function registerReadApi(app: express.Express): void {
         ? statusRaw
         : 'active';
     const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+    const assigneeRaw = String(req.query.assignee ?? '').trim();
+    const assigneeId = assigneeRaw === 'none'
+      ? 'none'
+      : (Number.isSafeInteger(Number.parseInt(assigneeRaw, 10)) && Number.parseInt(assigneeRaw, 10) > 0
+        ? Number.parseInt(assigneeRaw, 10)
+        : undefined);
     const limit = Math.max(1, Math.min(500, Number.parseInt(String(req.query.limit ?? '200'), 10) || 200));
     const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? '0'), 10) || 0);
 
-    const tickets = store.listTickets({ status, query, limit, offset });
-    const total = store.countTickets({ status, query });
+    const tickets = store.listTickets({ status, query, assigneeId, limit, offset });
+    const total = store.countTickets({ status, query, assigneeId });
     res.json({ tickets: tickets.map(ticketDto), total, serverTime: Date.now() });
+  });
+
+  app.get('/api/stats/people', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rows = store.getPeopleStats();
+    const known = store.listUsersByExternalIds('max', Array.from(config.max.adminIds));
+    const byInternal = new Map<number, string>();
+    for (const user of known.values()) byInternal.set(user.user_id, user.name);
+    const byId = new Map<number, any>();
+
+    for (const row of rows) {
+      byId.set(row.assignee_id, {
+        id: row.assignee_id,
+        name: byInternal.get(row.assignee_id) || row.assignee_name || ('ID ' + row.assignee_id),
+        activeCount: row.active_count,
+        inProgressCount: row.in_progress_count,
+        closedCount: row.closed_count,
+        closedToday: row.closed_today,
+        avgResolutionMs: row.avg_resolution_ms,
+        lastClosedAt: row.last_closed_at,
+      });
+    }
+
+    // Добавляем админов из конфига, даже если у них пока нет заявок.
+    for (const [externalId, user] of known.entries()) {
+      if (byId.has(user.user_id)) continue;
+      byId.set(user.user_id, {
+        id: user.user_id,
+        name: adminName(Number(externalId)) || user.name || ('ID ' + externalId),
+        activeCount: 0,
+        inProgressCount: 0,
+        closedCount: 0,
+        closedToday: 0,
+        avgResolutionMs: null,
+        lastClosedAt: null,
+      });
+    }
+
+    const people = [...byId.values()].sort((a, b) => {
+      if (b.closedCount !== a.closedCount) return b.closedCount - a.closedCount;
+      if (b.activeCount !== a.activeCount) return b.activeCount - a.activeCount;
+      return String(a.name).localeCompare(String(b.name), 'ru');
+    });
+    res.json({ people, serverTime: Date.now() });
   });
 
   app.get('/api/tickets/:id', (req, res) => {

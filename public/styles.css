@@ -1986,3 +1986,93 @@ body.festive .card {
 .admin-assign-row .btn-secondary{
   white-space: nowrap;
 }
+
+
+/* ── Фильтр по исполнителю и статистика ─────────────────────── */
+.admin-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+.admin-filter-label {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.admin-filter-select {
+  min-width: 220px;
+  max-width: 320px;
+}
+
+.stats-view {
+  padding: 18px;
+  min-height: 220px;
+}
+.stats-view-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.stats-view-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.stats-view-subtitle {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.stats-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(8, 16, 28, 0.45);
+}
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 860px;
+}
+.stats-table th,
+.stats-table td {
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  vertical-align: middle;
+  font-size: 14px;
+}
+.stats-table th {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(255,255,255,0.02);
+  position: sticky;
+  top: 0;
+}
+.stats-table tbody tr:hover {
+  background: rgba(255,255,255,0.03);
+}
+.stats-person-btn {
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+.stats-person-btn:hover { color: #9fd0ff; text-decoration: underline; }
+.stats-empty {
+  margin: 14px 2px 4px;
+  color: var(--muted);
+}
+@media (max-width: 1100px) {
+  .admin-filter { width: 100%; }
+  .admin-filter-select { min-width: 0; width: 100%; max-width: none; }
+}

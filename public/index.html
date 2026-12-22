@@ -10,8 +10,8 @@
       content="Табло заявок ИТ-отдела: статусы, исполнители, время ожидания и автопрокрутка очереди."
     />
     <title>ИТ-заявки · Service Desk</title>
-    <link rel="stylesheet" href="/styles.css" />
-    <script src="/app.js?v=11" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=12" />
+    <script src="/app.js?v=12" defer></script>
   </head>
   <body>
     <div class="ambient" aria-hidden="true"></div>
@@ -165,9 +165,17 @@
           <button class="tab" data-filter="in_progress" role="tab" aria-selected="false">В работе</button>
           <button class="tab" data-filter="closed" role="tab" aria-selected="false">Закрытые</button>
           <button class="tab" data-filter="all" role="tab" aria-selected="false">Все</button>
+          <button class="tab" data-filter="stats" role="tab" aria-selected="false">Статистика</button>
         </div>
 
         <div class="controls-right">
+          <label id="assigneeFilterWrap" class="admin-filter">
+            <span class="admin-filter-label">Исполнитель</span>
+            <select id="assigneeFilter" class="field-input admin-select admin-filter-select">
+              <option value="">Все исполнители</option>
+              <option value="none">Не назначен</option>
+            </select>
+          </label>
           <button id="festiveToggle" class="text-btn toggle-btn" type="button" aria-pressed="false" title="Включить новогоднее оформление">Гирлянда</button>
           <button id="soundToggle" class="text-btn toggle-btn" type="button" aria-pressed="true" title="Звук при новой заявке">Звук вкл</button>
           <label class="search">
@@ -193,6 +201,31 @@
 
       <div class="board-frame">
         <section id="board" class="board" aria-live="polite" aria-label="Список заявок"></section>
+        <section id="statsView" class="stats-view" hidden aria-label="Статистика по исполнителям">
+          <div class="stats-view-head">
+            <div>
+              <h2 class="stats-view-title">Статистика по людям</h2>
+              <p class="stats-view-subtitle">Сколько заявок в работе/закрыто и среднее рабочее время решения (пн–пт, 09:00–17:00).</p>
+            </div>
+          </div>
+          <div class="stats-table-wrap">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th>Исполнитель</th>
+                  <th>В работе</th>
+                  <th>Активные</th>
+                  <th>Закрыто всего</th>
+                  <th>Закрыто сегодня</th>
+                  <th>Среднее время</th>
+                  <th>Последнее закрытие</th>
+                </tr>
+              </thead>
+              <tbody id="statsBody"></tbody>
+            </table>
+          </div>
+          <p id="statsEmpty" class="stats-empty" hidden>Пока нет назначенных заявок для статистики.</p>
+        </section>
         <div id="boardGarland" class="board-garland" aria-hidden="true" hidden></div>
       </div>
 

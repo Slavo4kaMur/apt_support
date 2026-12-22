@@ -6,6 +6,7 @@ import {
   closeDb,
   createTicket,
   getIdentity,
+  getPeopleStats,
   getStats,
   getTicket,
   getTicketDetail,
@@ -15,6 +16,8 @@ import {
   takeTicket,
   closeTicket,
   addComment,
+  assignTicket,
+  countTickets,
 } from '../src/db.js';
 import { formatDuration, isWithinWorkingSubmitWindow, plural, startOfDay, ticketNumber, workingDurationMs } from '../src/time.js';
 import type { SavedPhoto } from '../src/media.js';
@@ -393,6 +396,66 @@ test('админ MAX назначает исполнителя и удаляет
     config.telegram.adminIds.clear();
     for (const id of savedMaxAdmins) config.max.adminIds.add(id);
     for (const id of savedTelegramAdmins) config.telegram.adminIds.add(id);
+    closeDb();
+  }
+});
+
+test('статистика по людям и фильтр заявок по исполнителю', () => {
+  initDb(':memory:');
+  try {
+    const adminA = resolveUser('max', 500001);
+    const adminB = resolveUser('max', 500002);
+    const author = resolveUser('max', 500003);
+
+    const t1 = createTicket({
+      userId: author,
+      userName: 'Пользователь',
+      cabinet: '101',
+      problem: 'Не работает компьютер',
+      contactPhone: '+7 900 000-00-01',
+      photos: [],
+    });
+    const t2 = createTicket({
+      userId: author,
+      userName: 'Пользователь',
+      cabinet: '102',
+      problem: 'Не работает принтер',
+      contactPhone: '+7 900 000-00-01',
+      photos: [],
+    });
+    const t3 = createTicket({
+      userId: author,
+      userName: 'Пользователь',
+      cabinet: '103',
+      problem: 'Нужен кабель',
+      contactPhone: '+7 900 000-00-01',
+      photos: [],
+    });
+
+    assignTicket(t1.id, adminA, 'Анна', adminA, 'Анна');
+    closeTicket(t1.id, adminA, 'Анна', null);
+    assignTicket(t2.id, adminA, 'Анна', adminA, 'Анна');
+    assignTicket(t3.id, adminB, 'Борис', adminB, 'Борис');
+
+    const stats = getPeopleStats();
+    const anna = stats.find((row) => row.assignee_id === adminA);
+    const boris = stats.find((row) => row.assignee_id === adminB);
+    assert.ok(anna);
+    assert.ok(boris);
+    assert.equal(anna.closed_count, 1);
+    assert.equal(anna.closed_today, 1);
+    assert.equal(anna.active_count, 1);
+    assert.equal(anna.in_progress_count, 1);
+    assert.ok(anna.avg_resolution_ms !== null && anna.avg_resolution_ms >= 0 && anna.avg_resolution_ms < 60_000);
+    assert.ok(anna.last_closed_at);
+    assert.equal(boris.closed_count, 0);
+    assert.equal(boris.active_count, 1);
+
+    assert.equal(countTickets({ status: 'all', assigneeId: adminA }), 2);
+    assert.equal(listTickets({ status: 'all', assigneeId: adminA }).length, 2);
+    assert.equal(countTickets({ status: 'all', assigneeId: adminB }), 1);
+    assert.equal(countTickets({ status: 'all', assigneeId: 'none' }), 0);
+  } finally {
     closeDb();
   }
 });
