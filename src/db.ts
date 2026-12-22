@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
-import { startOfDay } from './time.js';
+import { startOfDay, workingDurationMs } from './time.js';
 import type {
   AttachmentRow,
   AuthorRole,
@@ -664,11 +664,20 @@ export function getStats(): DashboardStats {
     .prepare("SELECT COUNT(*) AS count FROM tickets WHERE status = 'closed' AND closed_at >= ?")
     .get(start) as { count: number } | undefined;
 
-  const avg = connection
+  // Среднее время решения считаем только по рабочему времени (пн-пт 09:00-17:00).
+  const closedWeek = connection
     .prepare(
-      "SELECT AVG(closed_at - created_at) AS value FROM tickets WHERE status = 'closed' AND closed_at >= ?",
+      "SELECT created_at, closed_at FROM tickets WHERE status = 'closed' AND closed_at >= ? AND closed_at IS NOT NULL",
     )
-    .get(weekAgo) as { value: number | null } | undefined;
+    .all(weekAgo) as Array<{ created_at: number; closed_at: number }>;
+  let avgResolutionMs: number | null = null;
+  if (closedWeek.length > 0) {
+    const total = closedWeek.reduce(
+      (sum, row) => sum + workingDurationMs(row.created_at, row.closed_at),
+      0,
+    );
+    avgResolutionMs = Math.round(total / closedWeek.length);
+  }
 
   const oldest = connection
     .prepare("SELECT MIN(created_at) AS value FROM tickets WHERE status = 'new'")
@@ -679,7 +688,7 @@ export function getStats(): DashboardStats {
     inProgressCount: byStatus.in_progress,
     closedToday: closedToday?.count ?? 0,
     activeCount: byStatus.new + byStatus.in_progress,
-    avgResolutionMs: avg?.value == null ? null : Math.round(avg.value),
+    avgResolutionMs,
     oldestWaitingMs: oldest?.value == null ? null : Date.now() - oldest.value,
   };
 }

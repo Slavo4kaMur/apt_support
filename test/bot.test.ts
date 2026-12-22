@@ -16,7 +16,7 @@ import {
   closeTicket,
   addComment,
 } from '../src/db.js';
-import { formatDuration, plural, startOfDay, ticketNumber } from '../src/time.js';
+import { formatDuration, isWithinWorkingSubmitWindow, plural, startOfDay, ticketNumber, workingDurationMs } from '../src/time.js';
 import type { SavedPhoto } from '../src/media.js';
 import type { Platform } from '../src/types.js';
 import type {
@@ -293,6 +293,36 @@ test('боты MAX и Telegram работают с общей базой зая�
     for (const id of savedTelegramAdmins) config.telegram.adminIds.add(id);
     closeDb();
   }
+});
+
+test('рабочее окно и среднее рабочее время решения', () => {
+  const msk = (y: number, m: number, d: number, h: number, min: number) => Date.UTC(y, m - 1, d, h - 3, min, 0); // MSK = UTC+3
+
+  // Суббота/воскресенье — нельзя подать.
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 19, 10, 0)), false); // Sat
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 20, 10, 0)), false); // Sun
+  // Понедельник-пятница, но вне окна.
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 18, 8, 29)), false); // Fri 08:29
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 18, 17, 1)), false); // Fri 17:01
+  // В рабочее окно будня.
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 18, 8, 30)), true);
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 18, 12, 0)), true);
+  assert.equal(isWithinWorkingSubmitWindow(msk(2026, 12, 18, 17, 0)), true);
+
+  // Пятница 16:50 -> понедельник 09:10: считаем только 10 мин пятницы + 10 мин понедельника.
+  const friLate = msk(2026, 12, 18, 16, 50);
+  const monMorning = msk(2026, 12, 21, 9, 10);
+  assert.equal(workingDurationMs(friLate, monMorning), 20 * 60 * 1000);
+
+  // Полностью внутри одного рабочего дня.
+  const sameDayStart = msk(2026, 12, 18, 10, 0);
+  const sameDayEnd = msk(2026, 12, 18, 11, 30);
+  assert.equal(workingDurationMs(sameDayStart, sameDayEnd), 90 * 60 * 1000);
+
+  // Через выходные не добавляет время.
+  const friEnd = msk(2026, 12, 18, 16, 0);
+  const monStart = msk(2026, 12, 21, 10, 0);
+  assert.equal(workingDurationMs(friEnd, monStart), 2 * 60 * 60 * 1000); // 1h Fri + 1h Mon
 });
 
 test('админ MAX назначает исполнителя и удаляет заявку из бота', async () => {
