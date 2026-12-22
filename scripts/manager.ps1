@@ -217,6 +217,15 @@ function Install-UpdateFromGitHub([string]$Repo, [string]$Branch, [string]$Token
     $rootDir = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
     if ($null -eq $rootDir) { throw 'Не удалось распаковать архив обновления.' }
 
+    # Preserve user-uploaded sounds regardless of update/source layout.
+    $soundsBackup = Join-Path $tmp 'sounds-backup'
+    $destSounds = Join-Path $AppRoot 'sounds'
+    if (Test-Path -LiteralPath $destSounds) {
+        New-Item -ItemType Directory -Force -Path $soundsBackup | Out-Null
+        Get-ChildItem -LiteralPath $destSounds -File -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $soundsBackup $_.Name) -Force }
+    }
+
     $excludeNames = @('.env', 'data', 'sounds', 'node_modules', '.git', 'update-state.json', 'logs')
     $items = Get-ChildItem -LiteralPath $rootDir.FullName -Force
     foreach ($item in $items) {
@@ -227,6 +236,22 @@ function Install-UpdateFromGitHub([string]$Repo, [string]$Branch, [string]$Token
             Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force
         } else {
             Copy-Item -LiteralPath $item.FullName -Destination $dest -Force
+        }
+    }
+
+    # Merge sounds back (never delete existing user files). Also restores files if an old updater replaced the folder.
+    Ensure-Dir $destSounds
+    $srcSounds = Join-Path $rootDir.FullName 'sounds'
+    if (Test-Path -LiteralPath $srcSounds) {
+        Get-ChildItem -LiteralPath $srcSounds -File -ErrorAction SilentlyContinue | ForEach-Object {
+            $target = Join-Path $destSounds $_.Name
+            if (-not (Test-Path -LiteralPath $target)) { Copy-Item -LiteralPath $_.FullName -Destination $target -Force }
+        }
+    }
+    if (Test-Path -LiteralPath $soundsBackup) {
+        Get-ChildItem -LiteralPath $soundsBackup -File -ErrorAction SilentlyContinue | ForEach-Object {
+            $target = Join-Path $destSounds $_.Name
+            if (-not (Test-Path -LiteralPath $target)) { Copy-Item -LiteralPath $_.FullName -Destination $target -Force }
         }
     }
 
