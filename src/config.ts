@@ -69,14 +69,35 @@ export const config = {
   timezone: str('TIMEZONE', 'Europe/Moscow') || 'Europe/Moscow',
   dataDir,
   uploadDir: path.join(dataDir, 'uploads'),
-  soundsDir: path.join(root, 'sounds'),
+  // Храним звуки в data/, чтобы автообновление (которое всегда сохраняет data/) не стирало mp3.
+  soundsDir: path.join(dataDir, 'sounds'),
+  legacySoundsDir: path.join(root, 'sounds'),
   dbPath: path.join(dataDir, 'it-desk.db'),
 } as const;
+
+function migrateLegacySounds(): void {
+  try {
+    if (!fs.existsSync(config.legacySoundsDir)) return;
+    for (const name of fs.readdirSync(config.legacySoundsDir)) {
+      if (!/\.mp3$/i.test(name) || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.mp3$/i.test(name)) continue;
+      const from = path.join(config.legacySoundsDir, name);
+      const to = path.join(config.soundsDir, name);
+      if (fs.existsSync(to)) continue;
+      const stat = fs.statSync(from);
+      if (!stat.isFile()) continue;
+      fs.copyFileSync(from, to);
+    }
+  } catch {
+    // Не мешаем запуску, если миграция не удалась.
+  }
+}
 
 export function ensureDataDirs(): void {
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.mkdirSync(config.uploadDir, { recursive: true });
   fs.mkdirSync(config.soundsDir, { recursive: true });
+  fs.mkdirSync(config.legacySoundsDir, { recursive: true });
+  migrateLegacySounds();
 }
 
 export function adminIdsFor(platform: Platform): readonly number[] {
